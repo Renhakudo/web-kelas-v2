@@ -753,40 +753,71 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
 .kas-qris-card {
   background: var(--card);
   border: 2px solid var(--edge);
-  padding: 1.2rem;
+  padding: 1.25rem;
   display: grid;
-  grid-template-columns: 140px 1fr;
-  gap: 1.2rem;
+  grid-template-columns: minmax(210px, 260px) 1fr;
+  gap: 1.4rem;
   align-items: center;
   margin-bottom: 1.25rem;
 }
 
 .kas-qris-visual {
-  width: 140px;
-  height: 140px;
+  display: block;
+  width: 100%;
+  max-width: 260px;
   background: #ffffff;
-  padding: 8px;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, .4);
+  padding: 6px;
+  border-radius: 10px;
+  border: 2px solid var(--paper);
+  box-shadow: -5px 5px 0 var(--ink), 0 8px 22px rgba(0, 0, 0, .42);
+  overflow: hidden;
+  transition: transform .18s var(--ease);
 }
 
-.kas-qris-visual svg {
+.kas-qris-visual:hover {
+  transform: scale(1.02);
+}
+
+.kas-qris-visual img {
+  display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.kas-qris-info {
+  min-width: 0;
 }
 
 .kas-qris-info h3 {
-  margin: 0 0 .3rem;
-  font: italic 900 1.25rem/1.1 var(--display);
+  margin: 0 0 .35rem;
+  font: italic 900 1.35rem/1.1 var(--display);
   text-transform: uppercase;
   color: var(--aqua);
 }
 
+.kas-qris-meta {
+  margin: 0 0 .65rem !important;
+  font: 600 .78rem/1.4 var(--mono) !important;
+  color: var(--foam) !important;
+  letter-spacing: .04em;
+}
+
 .kas-qris-info p {
   margin: .25rem 0 0;
-  font: 500 .82rem/1.4 var(--sans);
+  font: 500 .85rem/1.5 var(--sans);
   color: var(--text-dim);
+}
+
+.kas-qris-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-top: 1rem;
+}
+
+.kas-qris-actions a.kas-btn {
+  text-decoration: none;
 }
 
 .kas-guide-box {
@@ -942,6 +973,13 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
     grid-template-columns: 1fr;
     justify-items: center;
     text-align: center;
+    padding: 1rem;
+  }
+  .kas-qris-visual {
+    max-width: 240px;
+  }
+  .kas-qris-actions {
+    justify-content: center;
   }
   .kas-target-bar {
     flex-direction: column;

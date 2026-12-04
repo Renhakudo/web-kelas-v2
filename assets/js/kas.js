@@ -170,7 +170,7 @@
   const TABS = [
     { id: "mutasi", label: "Mutasi", sub: "Catatan Kas" },
     { id: "iuran", label: "Iuran", sub: "Mahasiswa" },
-    { id: "rekening", label: "Bayar", sub: "Rekening" },
+    { id: "rekening", label: "Bayar", sub: "QRIS" },
     { id: "laporan", label: "Laporan", sub: "Statistik" }
   ];
 
@@ -469,81 +469,38 @@
       `;
     }).join("");
   }
-  // ================= TAB 3: CARA BAYAR & REKENING =================
-  function renderTabRekening(kasData) {
-    const rekList = (kasData && kasData.data && kasData.data.rekening) || [
-      { metode: "BCA", nomor: "8290381928", atasNama: "Rihana Shafira Azzalia", keterangan: "Transfer BCA / Antar-Bank" },
-      { metode: "Mandiri", nomor: "1420019283741", atasNama: "Fauzan Aqeelah Ghazi Rabbani", keterangan: "Livin' Mandiri / BI-Fast" },
-      { metode: "DANA / GoPay", nomor: "081234567890", atasNama: "Rihana Shafira Azzalia", keterangan: "E-Wallet" }
-    ];
+  // ================= TAB 3: CARA BAYAR (QRIS) =================
+  function renderTabRekening(kasData, state) {
+    const qris = (kasData && kasData.data && kasData.data.qris) || {
+      namaMerchant: "RIHANA SHAFIRA AZZALIA, EDUKASI",
+      nmid: "ID1026572194730",
+      kode: "A01",
+      gambar: "assets/img/qris-kas-sdta.jpg"
+    };
+    const nominal = (state && state.nominalBulanan) || 15000;
 
     return `
-      <!-- Kartu Rekening Bendahara -->
-      <div class="kas-rek-grid">
-        ${rekList.map((r, i) => `
-          <div class="kas-rek-card" style="--i:${i}">
-            <div>
-              <div class="kas-rek-badge"><span>${esc(r.metode)}</span></div>
-              <div class="kas-rek-num">${esc(r.nomor)}</div>
-              <p class="kas-rek-holder">a.n ${esc(r.atasNama)}</p>
-              <p style="margin:0 0 .8rem; font-size:.78rem; color:var(--text-dim);">${esc(r.keterangan)}</p>
-            </div>
-            <button type="button" class="kas-btn kas-btn-sm" data-copy-rek="${esc(r.nomor)}" data-metode="${esc(r.metode)}">
-              <span>&#128203; Salin Nomor Rekening</span>
+      <!-- Pembayaran QRIS Kas Kelas -->
+      <div class="kas-qris-card">
+        <a class="kas-qris-visual" href="${esc(qris.gambar)}" target="_blank" rel="noopener" title="Klik untuk memperbesar gambar QRIS">
+          <img src="${esc(qris.gambar)}" alt="QRIS Pembayaran Kas Kelas — ${esc(qris.namaMerchant)}" loading="lazy" decoding="async">
+        </a>
+        <div class="kas-qris-info">
+          <div class="kas-rek-badge"><span>QRIS Resmi Kas Kelas</span></div>
+          <h3>${esc(qris.namaMerchant)}</h3>
+          <p class="kas-qris-meta">NMID: <b>${esc(qris.nmid)}</b> &bull; ${esc(qris.kode || "A01")}</p>
+          <p>Pembayaran kas kelas dilakukan <b>hanya melalui QRIS</b>. Pindai langsung atau unduh gambar QRIS untuk diimpor dari galeri pada seluruh aplikasi Mobile Banking (BCA, Mandiri, BRI, BNI, BSI, dll.) maupun E-Wallet (GoPay, OVO, DANA, ShopeePay).</p>
+          <div class="kas-qris-actions">
+            <a class="kas-btn kas-btn-primary kas-btn-sm" href="${esc(qris.gambar)}" download="QRIS-Kas-SDTA.jpg">
+              <span>&#11015; Unduh Gambar QRIS</span>
+            </a>
+            <a class="kas-btn kas-btn-outline kas-btn-sm" href="${esc(qris.gambar)}" target="_blank" rel="noopener">
+              <span>&#128269; Perbesar</span>
+            </a>
+            <button type="button" class="kas-btn kas-btn-sm" data-copy-nmid="${esc(qris.nmid)}">
+              <span>&#128203; Salin NMID</span>
             </button>
           </div>
-        `).join("")}
-      </div>
-
-      <!-- Mockup QRIS Kelas -->
-      <div class="kas-qris-card">
-        <div class="kas-qris-visual">
-          <!-- Stylized Mock QR Code -->
-          <svg viewBox="0 0 100 100" fill="currentColor">
-            <!-- Frame boxes -->
-            <rect x="5" y="5" width="28" height="28" fill="#000"/>
-            <rect x="9" y="9" width="20" height="20" fill="#fff"/>
-            <rect x="13" y="13" width="12" height="12" fill="#000"/>
-
-            <rect x="67" y="5" width="28" height="28" fill="#000"/>
-            <rect x="71" y="9" width="20" height="20" fill="#fff"/>
-            <rect x="75" y="13" width="12" height="12" fill="#000"/>
-
-            <rect x="5" y="67" width="28" height="28" fill="#000"/>
-            <rect x="9" y="71" width="20" height="20" fill="#fff"/>
-            <rect x="13" y="75" width="12" height="12" fill="#000"/>
-
-            <!-- Decorative data dots -->
-            <rect x="38" y="8" width="6" height="6" fill="#000"/>
-            <rect x="48" y="14" width="6" height="6" fill="#000"/>
-            <rect x="56" y="8" width="6" height="6" fill="#000"/>
-            <rect x="38" y="24" width="6" height="6" fill="#000"/>
-            <rect x="50" y="26" width="8" height="8" fill="#000"/>
-
-            <rect x="8" y="38" width="6" height="6" fill="#000"/>
-            <rect x="18" y="44" width="8" height="6" fill="#000"/>
-            <rect x="28" y="38" width="6" height="8" fill="#000"/>
-
-            <rect x="40" y="40" width="20" height="20" fill="#0d3fe6"/>
-            <rect x="44" y="44" width="12" height="12" fill="#fff"/>
-            <rect x="47" y="47" width="6" height="6" fill="#0d3fe6"/>
-
-            <rect x="68" y="40" width="8" height="6" fill="#000"/>
-            <rect x="80" y="46" width="12" height="8" fill="#000"/>
-            <rect x="70" y="58" width="6" height="8" fill="#000"/>
-            <rect x="84" y="60" width="8" height="8" fill="#000"/>
-
-            <rect x="40" y="66" width="6" height="10" fill="#000"/>
-            <rect x="50" y="72" width="10" height="8" fill="#000"/>
-            <rect x="42" y="84" width="14" height="8" fill="#000"/>
-            <rect x="66" y="76" width="10" height="6" fill="#000"/>
-            <rect x="80" y="80" width="12" height="12" fill="#000"/>
-          </svg>
-        </div>
-        <div class="kas-qris-info">
-          <h3>QRIS Kas Kelas SDTA</h3>
-          <p>Dapat dipindai menggunakan seluruh aplikasi Mobile Banking (BCA, Mandiri, BRI, BNI) dan E-Wallet (GoPay, OVO, Dana, ShopeePay).</p>
-          <p style="margin-top:.5rem; font:500 .72rem var(--mono); color:var(--aqua);">NMID: ID102026SDTA01 &bull; STANDAR PEMBAYARAN NASIONAL</p>
         </div>
       </div>
 
@@ -551,16 +508,16 @@
       <div class="kas-guide-box">
         <h4>Tata Cara &amp; Konfirmasi Pembayaran Kas</h4>
         <ol>
-          <li>Pilih salah satu metode transfer di atas (BCA, Mandiri, atau E-Wallet).</li>
-          <li>Masukkan nominal sesuai jumlah minggu yang ingin dibayar (contoh: 4 minggu = <code>Rp 20.000</code>).</li>
-          <li>Cantumkan berita transfer dengan format: <code>KAS_[NAMA]_[MINGGU]</code> (contoh: <code>KAS_DAVIN_M5-M8</code>).</li>
-          <li>Kirimkan bukti transfer / tangkapan layar ke WhatsApp salah satu Bendahara Kelas:
+          <li>Buka aplikasi Mobile Banking atau E-Wallet yang mendukung pembayaran <b>QRIS</b>.</li>
+          <li>Pindai kode QRIS di atas (atau klik <b>Unduh Gambar QRIS</b> lalu pilih dari galeri pada aplikasi pembayaran).</li>
+          <li>Pastikan nama penerima tertera <code>${esc(qris.namaMerchant)}</code>, lalu masukkan nominal sesuai jumlah bulan iuran (<b>${rupiah(nominal)} / bulan</b>, contoh: 2 bulan = <code>${rupiah(nominal * 2)}</code>).</li>
+          <li>Kirimkan bukti pembayaran / tangkapan layar ke WhatsApp Bendahara Kelas dengan menyertakan <b>Nama</b> dan <b>Bulan Iuran</b>:
             <ul style="margin:.3rem 0; padding-left:1.2rem; list-style:square;">
               <li><b>Rihana Shafira Azzalia</b> (Bendahara 1)</li>
               <li><b>Fauzan Aqeelah Ghazi Rabbani</b> (Bendahara 2)</li>
             </ul>
           </li>
-          <li>Bendahara akan memperbarui status iuran kamu di daftar kas kelas ini.</li>
+          <li>Bendahara akan memverifikasi dan memperbarui status iuran kamu pada daftar kas kelas ini.</li>
         </ol>
       </div>
     `;
@@ -727,11 +684,10 @@
       text += `\n`;
     }
 
-    text += `💳 *METODE PEMBAYARAN:*\n`;
-    text += `\u2022 BCA: *8290381928* (a.n Rihana Shafira Azzalia)\n`;
-    text += `\u2022 Mandiri: *1420019283741* (a.n Fauzan Aqeelah Ghazi Rabbani)\n`;
-    text += `\u2022 DANA/GoPay: *081234567890* (a.n Rihana Shafira Azzalia)\n\n`;
-    text += `📌 *Catatan:* Cantumkan berita \`KAS_[NAMA]_[BULAN]\` dan kirimkan bukti transfer ke WhatsApp Bendahara ya. Terima kasih banyak atas kerjasamanya! 🙏✨`;
+    text += `💳 *METODE PEMBAYARAN (QRIS SAJA):*\n`;
+    text += `\u2022 QRIS: *RIHANA SHAFIRA AZZALIA, EDUKASI* (NMID: ID1026572194730)\n`;
+    text += `\u2022 Gambar QRIS tersedia di tab *Bayar (QRIS)* pada website kelas SDT A.\n\n`;
+    text += `📌 *Catatan:* Setelah scan/bayar melalui QRIS, kirimkan bukti pembayaran beserta *Nama & Bulan Iuran* ke WhatsApp Bendahara ya. Terima kasih banyak atas kerjasamanya! 🙏✨`;
 
     return text;
   }
@@ -793,7 +749,7 @@
     } else if (activeTab === "iuran") {
       tabHtml = renderTabIuran(state, mhsList, canManage);
     } else if (activeTab === "rekening") {
-      tabHtml = renderTabRekening(data.kas);
+      tabHtml = renderTabRekening(data.kas, state);
     } else if (activeTab === "laporan") {
       tabHtml = renderTabLaporan(state, mhsList);
     }
@@ -816,7 +772,7 @@
         window.SDT._kasRerender = rerender;
         window.SDT._kasDefaultData = data;
 
-        const pullLatestFromAppwrite = () => {
+        const pullLatestFromAppwrite = (forceCloudOnly = false) => {
           if (!services) return Promise.resolve(false);
           const curState = getState(
             (window.SDT._kasDefaultData && window.SDT._kasDefaultData.kas) || data.kas,
@@ -837,9 +793,9 @@
                 }
               });
             }
-            if (Array.isArray(trxDocs) && trxDocs.length > 0) {
-              // Pertahankan transaksi lokal yang belum sempat tersimpan ke Cloud agar tidak hilang saat Muat Ulang
-              const unsavedLocal = (curState.transaksi || []).filter((t) => t.appwrite_saved === false);
+            if (Array.isArray(trxDocs)) {
+              const normKey = (t) => `${t.jenis || ""}|${Number(t.nominal || 0)}|${String(t.keterangan || "").trim().toLowerCase()}|${t.tanggal || ""}`;
+              const unsavedLocal = forceCloudOnly ? [] : (curState.transaksi || []).filter((t) => t.appwrite_saved === false);
               const cloudTxs = trxDocs.map((d) => ({
                 id: d.$id,
                 transaction_id: d.transaction_id || d.$id,
@@ -857,15 +813,18 @@
               }));
               const merged = [...cloudTxs];
               unsavedLocal.forEach((loc) => {
-                if (!merged.some((c) => c.transaction_id === loc.transaction_id || c.id === loc.id)) {
+                const locSig = normKey(loc);
+                const exists = merged.some((c) => c.transaction_id === loc.transaction_id || c.id === loc.id || normKey(c) === locSig);
+                if (!exists) {
                   merged.unshift(loc);
                 }
               });
               curState.transaksi = merged;
 
-              // Rekonsiliasi hitung bulan iuran dari transaksi Iuran Kas aktif (termasuk centang/hapus centang dari Sheet1)
+              // Rekonsiliasi hitung bulan iuran dari transaksi Iuran Kas aktif (100% mengikuti Appwrite/Sheet1)
               const nomBln = curState.nominalBulanan || 15000;
               const iuranTotals = {};
+              mhsList.forEach((nama) => { iuranTotals[nama] = 0; });
               merged.forEach((t) => {
                 if (t.mahasiswa_nama && (t.kategori === "Iuran Kas" || String(t.transaction_id || "").startsWith("iuran-"))) {
                   if (iuranTotals[t.mahasiswa_nama] === undefined) {
@@ -961,9 +920,8 @@
 
           if (btnRefresh && services) {
             btnRefresh.addEventListener("click", () => {
-              window.SDT._kasSynced = false;
               showToast("Memuat data kas terbaru dari Appwrite...");
-              rerender("mutasi");
+              pullLatestFromAppwrite(true);
             });
           }
 
@@ -1465,13 +1423,12 @@
           pasangMhsControls();
         }
 
-        // ----------------- TAB: REKENING -----------------
+        // ----------------- TAB: BAYAR (QRIS) -----------------
         if (activeTab === "rekening") {
-          body.querySelectorAll("[data-copy-rek]").forEach((btn) => {
+          body.querySelectorAll("[data-copy-nmid]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              const no = btn.dataset.copyRek;
-              const metode = btn.dataset.metode || "Rekening";
-              copyText(no, `Nomor ${metode} (${no}) disalin ke clipboard!`);
+              const nmid = btn.dataset.copyNmid || "";
+              copyText(nmid, `NMID QRIS (${nmid}) disalin ke clipboard!`);
             });
           });
         }

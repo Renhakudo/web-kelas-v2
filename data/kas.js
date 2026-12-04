@@ -5,27 +5,13 @@ window.DATA.kas = {
   "nominalBulanan": 15000,
   "mulaiPeriode": "2026-09",
   "targetBulan": 3,
-  "rekening": [
-    {
-      "metode": "BCA",
-      "nomor": "8290381928",
-      "atasNama": "Rihana Shafira Azzalia",
-      "keterangan": "Transfer sesama BCA / Antar-Bank"
-    },
-    {
-      "metode": "Mandiri",
-      "nomor": "1420019283741",
-      "atasNama": "Fauzan Aqeelah Ghazi Rabbani",
-      "keterangan": "Livin' Mandiri / BI-Fast"
-    },
-    {
-      "metode": "DANA / GoPay",
-      "nomor": "081234567890",
-      "atasNama": "Rihana Shafira Azzalia",
-      "keterangan": "E-Wallet (Bebas biaya admin sesama app)"
-    }
-  ],
-  "catatanPembayaran": "Format berita transfer: KAS_[NAMA]_[BULAN]. Kirim bukti transfer via WhatsApp ke Bendahara.",
+  "qris": {
+    "namaMerchant": "RIHANA SHAFIRA AZZALIA, EDUKASI",
+    "nmid": "ID1026572194730",
+    "kode": "A01",
+    "gambar": "assets/img/qris-kas-sdta.jpg"
+  },
+  "catatanPembayaran": "Bayar iuran kas (Rp 15.000/bulan) melalui QRIS Kas Kelas (RIHANA SHAFIRA AZZALIA, EDUKASI), lalu kirim bukti pembayaran via WhatsApp ke Bendahara.",
   "transaksi": [
     {
       "id": "iuran-3326600006-2026-09",

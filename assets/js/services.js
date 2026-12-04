@@ -561,16 +561,8 @@
     }
   }
 
-  function buildCashTxPermissions() {
-    return [
-      window.Appwrite.Permission.read(window.Appwrite.Role.users()),
-      window.Appwrite.Permission.update(window.Appwrite.Role.label('admin')),
-      window.Appwrite.Permission.update(window.Appwrite.Role.label('pengurus')),
-      window.Appwrite.Permission.delete(window.Appwrite.Role.label('admin')),
-      window.Appwrite.Permission.delete(window.Appwrite.Role.label('pengurus'))
-    ];
-  }
-
+  // Izin koleksi cash_transactions sudah diatur di level koleksi (read: users, create/update/delete: label:admin & label:pengurus).
+  // Jangan kirim izin label silang dari klien karena Appwrite menolak izin label yang tidak dimiliki user saat ini.
   function isUnknownAttrError(err) {
     const msg = String((err && err.message) || err || '').toLowerCase();
     return msg.includes('unknown attribute') || msg.includes('invalid document structure');
@@ -605,11 +597,11 @@
     const colId = cols.cash_transactions || 'cash_transactions';
     const safeDocId = /^[a-zA-Z0-9._-]{1,36}$/.test(txId) ? txId : window.Appwrite.ID.unique();
     try {
-      return await appwrite.databases.createDocument(dbId, colId, safeDocId, fullPayload, buildCashTxPermissions());
+      return await appwrite.databases.createDocument(dbId, colId, safeDocId, fullPayload);
     } catch (err) {
       if (isUnknownAttrError(err)) {
         // Fallback aman bila skema Appwrite belum ditambah atribut sinkronisasi terbaru
-        const doc = await appwrite.databases.createDocument(dbId, colId, safeDocId, corePayload, buildCashTxPermissions());
+        const doc = await appwrite.databases.createDocument(dbId, colId, safeDocId, corePayload);
         doc._legacySchemaFallback = true;
         return doc;
       }
@@ -768,12 +760,7 @@
         dbId,
         cols.cash_payments || 'cash_payments',
         window.Appwrite.ID.unique(),
-        payload,
-        [
-          window.Appwrite.Permission.read(window.Appwrite.Role.users()),
-          window.Appwrite.Permission.write(window.Appwrite.Role.users()),
-          window.Appwrite.Permission.delete(window.Appwrite.Role.users())
-        ]
+        payload
       );
     } catch (err) {
       throw new Error(appwrite.terjemahkanError(err));
