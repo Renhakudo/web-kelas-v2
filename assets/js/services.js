@@ -393,6 +393,22 @@
   // ==========================================
   // 5. RANGKUMAN & VERSION HISTORY
   // ==========================================
+  // Pemetaan kompatibel dengan skema integer 'minggu_ke' Appwrite:
+  // "uts" -> 8 (minggu UTS), "uas" -> 16 (minggu UAS), angka lama 1..7 / 9..15 tetap terbaca.
+  function partToMingguKe(partStr) {
+    const p = String(partStr || '').trim().toLowerCase();
+    if (p === 'uts') return 8;
+    if (p === 'uas') return 16;
+    return parseInt(p, 10) || 8;
+  }
+
+  function mingguKeToPart(num) {
+    const n = Number(num);
+    if (n === 8) return 'uts';
+    if (n === 16) return 'uas';
+    return String(n);
+  }
+
   async function loadAllSummaries() {
     if (isConfigured && appwrite.databases) {
       try {
@@ -403,8 +419,7 @@
         );
         const map = {};
         (res.documents || []).forEach((doc) => {
-          const key = `${doc.subject_id}__${doc.minggu_ke}`;
-          map[key] = {
+          const entry = {
             id: doc.$id,
             judul: doc.judul,
             penulis: doc.penulis_nama || 'Mahasiswa SDTA',
@@ -412,6 +427,9 @@
             isi: doc.isi || '',
             versi: doc.$updatedAt || doc.$createdAt
           };
+          const partKey = mingguKeToPart(doc.minggu_ke);
+          map[`${doc.subject_id}__${partKey}`] = entry;
+          map[`${doc.subject_id}__${doc.minggu_ke}`] = entry;
         });
         return map;
       } catch (e) {
@@ -423,7 +441,10 @@
 
   async function saveSummaryWithRevision(docKey, { judul, penulis, isi }, userProfile) {
     const [subjectId, mingguStr] = docKey.split('__');
-    const mingguKe = parseInt(mingguStr, 10) || 1;
+    const mingguKe = partToMingguKe(mingguStr);
+    const labelBagian = mingguStr && (mingguStr.toLowerCase() === 'uts' || mingguStr.toLowerCase() === 'uas')
+      ? mingguStr.toUpperCase()
+      : `M${mingguKe}`;
 
     if (!isConfigured || !appwrite.databases) {
       return new Date().toISOString();
@@ -449,7 +470,7 @@
       const dataPayload = {
         subject_id: subjectId,
         minggu_ke: mingguKe,
-        judul: judul || `Minggu ${mingguKe}`,
+        judul: judul || `Rangkuman ${labelBagian}`,
         isi: isi || '',
         penulis_nama: penulis || (userProfile && userProfile.nama_lengkap) || 'Mahasiswa',
         penulis_id: (userProfile && userProfile.$id) || (userProfile && userProfile.nim) || 'anon'
@@ -487,7 +508,7 @@
             isi_snapshot: isi,
             edited_by: (userProfile && userProfile.$id) || 'anon',
             edited_by_nama: (userProfile && userProfile.nama_lengkap) || penulis || 'Mahasiswa',
-            catatan_perubahan: `Penyuntingan rangkuman ${subjectId} M${mingguKe}`
+            catatan_perubahan: `Penyuntingan rangkuman ${subjectId} ${labelBagian}`
           },
           [
             window.Appwrite.Permission.read(window.Appwrite.Role.users()),

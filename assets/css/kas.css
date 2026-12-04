@@ -1,3 +1,171 @@
+/* ================= Panggung Layar Penuh Kas (V3 Aesthetic + Appwrite Two-Way Sync) ================= */
+body.kas-open .menu,
+body.kas-open .command,
+body.kas-open .music,
+body.kas-open .clock { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
+body.kas-open .ghost { opacity: 0; }
+
+.kas-shell {
+  --kas-left: 36vw;
+  --gold-hi: #fff0b8;
+  --gold: #e0aa3a;
+  --out: #ff8fa0;
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  color: var(--paper);
+}
+body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) both; }
+@keyframes kasFade { from { opacity: 0; } }
+
+/* Permukaan air latar: naik setinggi persentase target (GPU transform only) */
+.kas-air { position: absolute; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
+.kas-air i {
+  position: absolute;
+  inset: 0;
+  transform: translateY(100%);
+  transition: transform 1.25s var(--ease);
+  background: linear-gradient(180deg, rgba(84, 237, 234, .26) 0, rgba(84, 237, 234, .1) 3.5rem, rgba(4, 18, 96, .34) 100%);
+  border-top: 2px solid rgba(143, 240, 255, .85);
+  box-shadow: 0 -10px 30px rgba(84, 237, 234, .22);
+}
+
+/* Kepala panggung Kas */
+.kas-head {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .65rem 1.25rem;
+  padding: calc(clamp(.9rem, 3.2vh, 2rem) + env(safe-area-inset-top, 0px)) clamp(15rem, 22vw, 22rem) .5rem var(--kas-left);
+}
+.kas-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .25rem; }
+.kas-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .46rem .85rem;
+  border: 2px solid var(--paper);
+  background: rgba(4, 18, 96, .52);
+  color: var(--paper);
+  cursor: pointer;
+  font: italic 800 .9rem/1 var(--display);
+  transform: skewX(-10deg);
+  transition: background-color .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease), transform .12s var(--ease);
+}
+.kas-nav-btn > * { transform: skewX(10deg); }
+.kas-nav-btn kbd { border-color: currentColor; min-width: 1.45rem; height: 1.35rem; }
+@media (hover: hover) and (pointer: fine) { .kas-nav-btn:hover { background: var(--paper); color: var(--ink); } }
+.kas-nav-btn:active { transform: skewX(-10deg) scale(.96); }
+.kas-crumb-role { background: var(--gold) !important; color: #1a1002 !important; font-weight: 700; }
+
+/* Area gulir panggung Kas */
+.kas-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 clamp(1rem, 4vw, 4rem) 5rem var(--kas-left);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(143, 240, 255, .5) transparent;
+}
+.kas-stage:focus-visible { outline-offset: -3px; }
+
+/* Hero Ringkasan Saldo Besar (V3) */
+.kas-hero {
+  position: relative;
+  container-type: inline-size;
+  min-height: calc(100% - 1rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 1rem 0 4.8rem;
+}
+.kas-kicker { margin: 0 0 .5rem; padding: .25rem .7rem; background: var(--ink); color: var(--paper); font: 700 .8rem/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; transform: skewX(-10deg); }
+.kas-kicker span { display: block; transform: skewX(10deg); }
+.kas-saldo {
+  display: block;
+  font: italic 900 clamp(2.2rem, 6.4vw, 7.2rem)/.9 var(--display);
+  font-size: min(7.2rem, 10.5cqi);
+  font-stretch: 112%;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  text-shadow: -.05em .05em 0 var(--red), -.09em .09em 0 var(--ink);
+  white-space: nowrap;
+}
+.kas-pct { margin: 1.35rem 0 0; font: 600 .84rem/1.35 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--foam); }
+.kas-row { display: flex; flex-wrap: wrap; gap: 1rem clamp(1.5rem, 4vw, 3.5rem); margin-top: clamp(1.4rem, 3.8vh, 2.3rem); transition: opacity .3s var(--ease), transform .3s var(--ease); }
+.kas-sum { margin: 0; display: flex; flex-direction: column; gap: .38rem; }
+.kas-tag { align-self: flex-start; padding: .18rem .6rem; font: 700 .72rem/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; transform: skewX(-10deg); }
+.kas-tag span { display: block; transform: skewX(10deg); }
+.kas-sum.in .kas-tag { background: var(--aqua); color: var(--ink); }
+.kas-sum.out .kas-tag { background: var(--red-strong); color: var(--paper); }
+.kas-sum.rate .kas-tag { background: var(--paper); color: var(--ink); }
+.kas-sum b { font: italic 900 clamp(1.3rem, 2.5vw, 2.15rem)/1 var(--display); font-variant-numeric: tabular-nums; text-shadow: -.06em .06em 0 var(--ink); white-space: nowrap; }
+.kas-sum.in b { color: var(--aqua); }
+.kas-sum.out b { color: var(--out); }
+.kas-sum.rate b { color: var(--foam); }
+.kas-more {
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .35rem;
+  padding: .4rem .6rem;
+  border: 0;
+  background: none;
+  color: var(--foam);
+  cursor: pointer;
+  font: 600 .78rem/1.2 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: opacity .3s var(--ease);
+}
+.kas-more::after { content: ""; width: .6rem; height: .6rem; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg); }
+.kas-shell[data-intro="saldo"] .kas-row { opacity: 0; transform: translateY(8px); }
+.kas-shell:not([data-intro="done"]) .kas-more { opacity: 0; pointer-events: none; }
+
+/* Kontainer Rincian & Workspace 4-Tab Kas */
+.kas-workspace {
+  max-width: 68rem;
+  padding: 1.5rem 1.35rem 1.8rem;
+  margin-top: .5rem;
+  background: rgba(6, 20, 96, .88);
+  border: 2px solid rgba(143, 240, 255, .32);
+  box-shadow: -6px 6px 0 var(--ink);
+  scroll-margin-top: 1rem;
+}
+
+@media (max-width: 900px) {
+  .kas-head { padding: calc(3.6rem + env(safe-area-inset-top, 0px)) 1rem .4rem 1rem; }
+  .kas-stage { padding: 0 1rem 5rem 1rem; }
+}
+@media (max-width: 760px) {
+  .kas-head { padding: calc(3.5rem + env(safe-area-inset-top, 0px)) .9rem .4rem; justify-content: space-between; align-items: center; gap: .45rem .6rem; }
+  .kas-nav-btn { padding: .38rem .7rem; font-size: .82rem; }
+  .kas-nav-btn kbd { display: none; }
+  .kas-stage { padding: 0 .85rem 5rem; }
+  .kas-hero { padding-bottom: 4.2rem; }
+  .kas-workspace { padding: 1rem .85rem 1.4rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.kas-open .kas-shell { animation: none; }
+  .kas-air i, .kas-row, .kas-more { transition: none; }
+}
+
 /* kas.css: Gaya tampilan fitur Pengelola Kas Kelas Sains Data Terapan A */
 
 /* Ringkasan Saldo di bagian atas panel */

@@ -5,13 +5,13 @@
 
 
 const MENU = [
-  { key: "jadwal", label: "Jadwal", desc: "Jadwal kuliah, tenggat, dan ujian", r: -16, x: 2 },
-  { key: "anggota", label: "Anggota", desc: "Daftar mahasiswa", r: -12, x: 0 },
-  { key: "pengurus", label: "Pengurus", desc: "Struktur organisasi", r: -7, x: 3.5 },
-  { key: "tugas", label: "Tugas", desc: "Tugas dan tenggat", r: -2, x: 4 },
-  { key: "kas", label: "Kas", desc: "Pengelola kas dan iuran kelas", r: 2, x: 2.5 },
-  { key: "rangkuman", label: "Rangkuman", desc: "Rangkuman materi per minggu", r: 7, x: 1 },
-  { key: "tautan", label: "Tautan", desc: "Tautan penting kelas", r: 12, x: 3.5 }
+  { key: "jadwal", label: "Jadwal", desc: "Jadwal kuliah, tenggat, dan ujian", r: -15, x: 2 },
+  { key: "anggota", label: "Anggota", desc: "Daftar mahasiswa", r: -11, x: 0 },
+  { key: "pengurus", label: "Pengurus", desc: "Struktur organisasi", r: -7, x: 3.2 },
+  { key: "tugas", label: "Tugas", desc: "Tugas dan tenggat", r: -2, x: 3.8 },
+  { key: "rangkuman", label: "Rangkuman", desc: "Rangkuman UTS dan UAS", r: 1, x: 1.2 },
+  { key: "kas", label: "Kas", desc: "Saldo, pemasukan, dan pengeluaran kas", r: 5, x: 3.4 },
+  { key: "tautan", label: "Tautan", desc: "Tautan penting & alat bantu kelas", r: 9, x: 1.8 }
 ];
 
 // Pengaturan, Kredit, dan Autentikasi dibuka dari tombol kanan atas, bukan dari menu
@@ -66,7 +66,13 @@ items.forEach((el, i) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // biarkan buka di tab baru
     e.preventDefault();
     select(i, false);
-    openPanel(MENU[i].key, el);
+    const buka = () => openPanel(MENU[i].key, el);
+    // Sapuan pita JRPG untuk tampilan panggung layar penuh (Rangkuman & Kas); panel samping cukup bergeser masuk
+    if ((MENU[i].key === "kas" || MENU[i].key === "rangkuman") && window.SDT && window.SDT.sapu) {
+      window.SDT.sapu(buka);
+    } else {
+      buka();
+    }
   });
 });
 
@@ -102,23 +108,39 @@ function fitTitle() {
 addEventListener("resize", () => document.body.classList.contains("open") && fitTitle());
 if (document.fonts) document.fonts.ready.then(() => document.body.classList.contains("open") && fitTitle());
 
+const subViewOpen = () => (window.KS && window.KS.isOpen()) || (window.KAS && window.KAS.isOpen());
+
 function openPanel(key, opener) {
-  // Rangkuman punya tampilan sendiri (kartu tarot), bukan panel geser
-  if (key === "rangkuman") { closePanel(); window.KS.open(""); return; }
+  // Rangkuman dan Kas punya tampilan panggung layar penuh sendiri, bukan panel geser
+  if (key === "rangkuman") {
+    closePanel();
+    if (window.KAS && window.KAS.close) window.KAS.close();
+    window.KS.open("");
+    return;
+  }
+  if (key === "kas" && window.KAS && window.KAS.open) {
+    closePanel();
+    if (window.KS && window.KS.close) window.KS.close();
+    window.KAS.open("mutasi");
+    return;
+  }
   lastOpener = opener || items[MENU.findIndex((m) => m.key === key)];
   show(key);
   document.body.classList.add("open");
   menuEl.setAttribute("inert", "");
-  if (location.hash !== "#" + key) setUrl("#" + key);
+  // Pengaturan/Kredit/Masuk/Profil bisa dibuka di atas Rangkuman atau Kas tanpa menimpa hash panggung
+  if (location.hash !== "#" + key && !subViewOpen()) setUrl("#" + key);
   setTimeout(() => (body.querySelector(".tab[aria-selected='true'], .search, .switch") || $("#close")).focus(), 60);
 }
 
 function closePanel() {
   if (!document.body.classList.contains("open")) return;
   document.body.classList.remove("open");
-  menuEl.removeAttribute("inert");
-  setUrl(location.pathname + location.search);
-  if (lastOpener) lastOpener.focus({ preventScroll: true });
+  if (!subViewOpen()) {
+    menuEl.removeAttribute("inert");
+    setUrl(location.pathname + location.search);
+  }
+  if (lastOpener && !subViewOpen()) lastOpener.focus({ preventScroll: true });
 }
 
 $("#close").addEventListener("click", closePanel);
@@ -130,7 +152,12 @@ function fromHash() {
   if (key === "rangkuman" || key.startsWith("rangkuman/")) {
     select(MENU.findIndex((m) => m.key === "rangkuman"), false);
     closePanel(); // panel lain tidak boleh tertinggal di atas Rangkuman
+    if (window.KAS && window.KAS.close) window.KAS.close();
     window.KS.open(key.split("/").slice(1).join("/"));
+    return;
+  }
+  if (key === "kalkulator" || key === "statdas") {
+    if (window.SDT && window.SDT.openCalculator) window.SDT.openCalculator();
     return;
   }
   if (key === PENGATURAN.key) { openPanel(key, settingsBtn); return; }
@@ -163,12 +190,23 @@ function fromHash() {
   if (key === "kas" || key.startsWith("kas/")) {
     const sub = key.split("/")[1] || "mutasi";
     select(MENU.findIndex((m) => m.key === "kas"), false);
-    openPanel("kas");
-    show("kas", sub);
+    closePanel();
+    if (window.KS && window.KS.close) window.KS.close();
+    if (window.KAS && window.KAS.open) {
+      window.KAS.open(sub, Boolean(key.split("/")[1]));
+    } else {
+      openPanel("kas");
+      show("kas", sub);
+    }
     return;
   }
   const i = MENU.findIndex((m) => m.key === key);
-  if (i >= 0) { select(i, false); openPanel(key); }
+  if (i >= 0) {
+    if (window.KAS && window.KAS.close) window.KAS.close();
+    if (window.KS && window.KS.close) window.KS.close();
+    select(i, false);
+    openPanel(key);
+  }
 }
 addEventListener("hashchange", fromHash);
 

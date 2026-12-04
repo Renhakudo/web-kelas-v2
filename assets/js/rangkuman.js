@@ -1,32 +1,29 @@
-// rk.js: menu Rangkuman
+// rangkuman.js: menu Rangkuman (V3 Planet Dua Bulan + Appwrite Cloud & Riwayat Revisi)
 // Alur: pilih kartu tarot mata kuliah (Joker = teori + praktikum, terbelah ke kiri/kanan)
-//       -> zoom ke lingkaran 16 minggu (UTS dan UAS bertanda wajik) -> halaman rangkuman bergaya Notion.
-// Tautan langsung: #rangkuman, #rangkuman/<id-matkul>, #rangkuman/<id-matkul>/<minggu>
+//       -> planet dua bulan: bulan UTS / bulan UAS bertukar tempat di orbit -> halaman rangkuman bergaya Notion.
+// Tautan langsung: #rangkuman, #rangkuman/<id-matkul>, #rangkuman/<id-matkul>/uts|uas
 (function () {
 const D = (window.DATA && window.DATA.rangkuman) || { semester: { mulai: "2026-08-24", minggu: 16, uts: 8, uas: 16 }, matkul: [] };
+D.matkul.forEach((c) => (c.ujian = c.ujian || {}));
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-// Mengubah alamat tanpa memuat ulang; diabaikan bila peramban melarang (mis. pratinjau iframe)
 const setUrl = (url) => { try { history.replaceState(null, "", url); } catch {} };
 const SEM = D.semester;
-const TOTAL = SEM.minggu || 16;                                   // minggu dalam semester, termasuk ujian
-const EXAM = { [SEM.uts]: "UTS", [SEM.uas]: "UAS" };              // minggu ujian: tanpa rangkuman
-const LECT = Array.from({ length: TOTAL }, (_, i) => i + 1).filter((n) => !EXAM[n]);
-const N_LECT = LECT.length;
-const prevLect = (n) => [...LECT].reverse().find((x) => x < n) || null;
-const nextLect = (n) => LECT.find((x) => x > n) || null;
+const TOTAL = SEM.minggu || 16;
+const PARTS = ["uts", "uas"];
+const LABEL = { uts: "UTS", uas: "UAS" };
+const RANGE = { uts: [1, SEM.uts - 1], uas: [SEM.uts + 1, SEM.uas - 1] };
+const prevPart = (n) => (n === "uas" ? "uts" : null);
+const nextPart = (n) => (n === "uts" ? "uas" : null);
 const fmtShort = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" });
 const fmtYear = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" });
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const JENIS = { teori: "Teori", praktikum: "Praktikum" };
 
-// ---------- Tanggal minggu (berurutan; UTS dan UAS ikut dihitung sebagai minggu) ----------
+// ---------- Tanggal minggu ----------
 const start = new Date(SEM.mulai + "T00:00:00");
 const weekStart = (n) => { const d = new Date(start); d.setDate(d.getDate() + 7 * (n - 1)); return d; };
 const weekEnd = (n) => { const d = weekStart(n); d.setDate(d.getDate() + 4); return d; };
-const weekRange = (n) => `${fmtShort.format(weekStart(n))} - ${fmtShort.format(weekEnd(n))}`;
-// Versi ringkas: "5-9 Okt" atau "31 Agu - 4 Sep"
-const weekRangeShort = (n) => { const a = weekStart(n), b = weekEnd(n); return a.getMonth() === b.getMonth() ? `${a.getDate()}-${fmtShort.format(b)}` : weekRange(n); };
 function currentWeek(now = new Date()) {
   for (let n = 1; n <= TOTAL; n++) {
     const a = weekStart(n), b = new Date(a); b.setDate(b.getDate() + 7);
@@ -35,8 +32,9 @@ function currentWeek(now = new Date()) {
   return null;
 }
 const NOW = currentWeek();
+const DEFAULT_PART = NOW && NOW > SEM.uts ? "uas" : "uts";
 
-// ---------- Format tulisan mirip Notion -> HTML ----------
+// ---------- Format tulisan mirip Notion -> HTML (seluruh input di-escape oleh esc()) ----------
 function inline(t) {
   return t.split("`").map((part, i) => {
     if (i % 2) return `<code>${esc(part)}</code>`;
@@ -69,7 +67,7 @@ function render(src) {
       continue;
     }
     const para = take(/^(?!\s*$|---|#{2,3} |! |> |- |\d+\. |\+ ).+/);
-    if (!para.length) { para.push(l); i++; }                 // pengaman: baris tak dikenal jadi paragraf
+    if (!para.length) { para.push(l); i++; }
     out += `<p>${para.map(inline).join(" ")}</p>`;
   }
   return out;
@@ -92,8 +90,9 @@ pageWrap.className = "np-wrap";
 pageWrap.innerHTML = `<div class="np" role="dialog" aria-modal="true" aria-labelledby="np-title" tabindex="-1">
   <div class="np-top">
     <ol class="np-path" id="np-path"></ol>
-    <button class="np-btn" id="np-prev" type="button" aria-label="Minggu sebelumnya">&lt;</button>
-    <button class="np-btn" id="np-next" type="button" aria-label="Minggu berikutnya">&gt;</button>
+    <button class="np-btn" id="np-prev" type="button" aria-label="Rangkuman sebelumnya">&lt;</button>
+    <button class="np-btn" id="np-next" type="button" aria-label="Rangkuman berikutnya">&gt;</button>
+    <button class="np-btn np-calc-btn" id="np-calc" type="button" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="12" height="15" rx="1.5"/><path d="M7 6h6M7 10h.01M10 10h.01M13 10h.01M7 13.5h.01M10 13.5h.01M13 13.5h.01" stroke-linecap="round"/></svg><span>Kalkulator</span></button>
     <button class="np-btn np-full" id="np-full" type="button" aria-pressed="false" title="Layar penuh (F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="i-in" d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/><path class="i-out" d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg><span id="np-full-label">Layar penuh</span> <kbd>F</kbd></button>
     <button class="np-btn np-edit" id="np-edit" type="button" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z"/></svg><span>Sunting</span></button>
     <button class="np-btn" id="np-close" type="button">Tutup <kbd>Esc</kbd></button>
@@ -105,6 +104,34 @@ pageWrap.innerHTML = `<div class="np" role="dialog" aria-modal="true" aria-label
 document.body.appendChild(pageWrap);
 const page = $(".np", pageWrap);
 
+// Dialog Kalkulator dipasang langsung di document.body agar dapat dibuka baik dari Rangkuman Statistika Dasar maupun panel Tautan/#kalkulator
+const calcDlg = document.createElement("dialog");
+calcDlg.className = "np-calc";
+calcDlg.id = "np-calc-dlg";
+calcDlg.setAttribute("aria-label", "Kalkulator Statdas");
+const calcTop = document.createElement("div");
+calcTop.className = "np-top";
+const calcPath = document.createElement("ol");
+calcPath.className = "np-path";
+const calcLi = document.createElement("li");
+calcLi.textContent = "Kalkulator Ilmiah & Statdas";
+calcPath.appendChild(calcLi);
+const calcCloseBtn = document.createElement("button");
+calcCloseBtn.className = "np-btn";
+calcCloseBtn.id = "np-calc-close";
+calcCloseBtn.type = "button";
+calcCloseBtn.appendChild(document.createTextNode("Tutup "));
+const calcKbd = document.createElement("kbd");
+calcKbd.textContent = "Esc";
+calcCloseBtn.appendChild(calcKbd);
+calcTop.appendChild(calcPath);
+calcTop.appendChild(calcCloseBtn);
+const calcFrame = document.createElement("iframe");
+calcFrame.title = "Kalkulator Statdas";
+calcDlg.appendChild(calcTop);
+calcDlg.appendChild(calcFrame);
+document.body.appendChild(calcDlg);
+
 const stage = $("#ks-stage", root);
 let course = null, week = null, lastFocus = null;
 
@@ -114,33 +141,34 @@ function setLeft() {
   root.style.setProperty("--ks-left", left + "px");
 }
 addEventListener("resize", setLeft);
+const markFull = () => root.classList.toggle("ks-full", !!document.fullscreenElement || matchMedia("(display-mode: fullscreen)").matches || (outerHeight >= screen.height && innerHeight >= outerHeight - 1));
+addEventListener("resize", markFull);
+document.addEventListener("fullscreenchange", markFull);
+markFull();
 
-// Cincin kecil 16 titik; minggu ujian digambar sebagai wajik kecil
-function miniRing(c) {
-  const dots = Array.from({ length: TOTAL }, (_, i) => {
-    const n = i + 1, a = (n / TOTAL) * 2 * Math.PI - Math.PI / 2;
-    const x = (20 + 15 * Math.cos(a)).toFixed(1), y = (20 + 15 * Math.sin(a)).toFixed(1);
-    if (EXAM[n]) return `<rect x="${x - 2.2}" y="${y - 2.2}" width="4.4" height="4.4" transform="rotate(45 ${x} ${y})" fill="#0a0b1a"/>`;
-    const fill = c.minggu[n] ? "#0a0b1a" : n === NOW ? "#ff2033" : "#ffffff";
-    return `<circle cx="${x}" cy="${y}" r="2.3" fill="${fill}" stroke="#0a0b1a" stroke-width="1.1"/>`;
+// Dua wajik kecil: UTS dan UAS, terisi bila rangkumannya ada
+function miniExams(c) {
+  const d = PARTS.map((p, i) => {
+    const x = 14 + i * 32;
+    return `<rect x="${x - 8}" y="4" width="16" height="16" transform="rotate(45 ${x} 12)" fill="${c.ujian[p] ? "#0a0b1a" : "#ffffff"}" stroke="#0a0b1a" stroke-width="2"/><text x="${x}" y="38" text-anchor="middle" font-size="9" font-family="monospace" fill="currentColor">${LABEL[p]}</text>`;
   }).join("");
-  return `<svg class="ks-ring-mini" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="#0d3fe6" stroke-width="1.5"/>${dots}</svg>`;
+  return `<svg class="rk-exams" viewBox="0 0 60 42" aria-hidden="true">${d}</svg>`;
 }
 
 function crumb() {
   $("#ks-crumb", root).innerHTML = crumbParts().map((p) => `<li>${esc(p)}</li>`).join("");
   const t = $("#ks-title", root);
   t.textContent = course ? course.nama : group ? group.main.nama : "Rangkuman";
-  // Judul dikecilkan bila kata terpanjang tidak muat (kata tidak dipotong)
   t.style.fontSize = "";
   let size = parseFloat(getComputedStyle(t).fontSize);
   while (t.scrollWidth > t.clientWidth + 1 && size > 12) { size -= 1; t.style.fontSize = size + "px"; }
+  const head = $(".ks-head", root);
+  root.style.setProperty("--ks-top", head.offsetTop + head.offsetHeight + 12 + "px");
 }
 if (document.fonts) document.fonts.ready.then(() => document.body.classList.contains("ks-open") && crumb());
 addEventListener("resize", () => document.body.classList.contains("ks-open") && crumb());
 
-// ---------- Langkah 1: kartu mata kuliah (pasangan teori-praktikum jadi satu kartu) ----------
-// Kartu = satu grup. Grup berisi 1 entri (langsung ke lingkaran) atau 2 entri (pilih Teori/Praktikum dulu).
+// ---------- Langkah 1: kartu mata kuliah ----------
 function groups() {
   const out = [];
   D.matkul.forEach((c) => {
@@ -157,12 +185,11 @@ function groups() {
 }
 const GROUPS = groups();
 const groupOf = (c) => GROUPS.find((g) => g.items.includes(c));
-const filled = (c) => Object.keys(c.minggu).length;
+const filled = (c) => PARTS.filter((p) => c.ujian[p]).length;
 
-// ---------- Kartu tarot (digambar sebagai SVG, viewBox 300x520) ----------
+// ---------- Kartu tarot (SVG viewBox 300x520, dioptimalkan jumlah simpulnya) ----------
 const T = { INK: "#0a0b1a", CREAM: "#f4ead2", GOLD: "#c9973a", GOLD2: "#e7c378", RED: "#d90016" };
 const ROMAN = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
-// Simbol mata kuliah (garis emas, kotak 100x100)
 const SYM = {
   kurva: '<path d="M8 80c18 0 22-58 42-58s24 58 42 58"/><path d="M8 86h84M50 22v64" stroke-dasharray="3 5"/>',
   kurung: '<path d="M36 12c-12 0-8 26-18 38 10 12 6 38 18 38M64 12c12 0 8 26 18 38-10 12-6 38-18 38"/><path d="M44 64l12-28"/>',
@@ -176,7 +203,6 @@ const SYM = {
 let svgId = 0;
 const SERIF = "Cinzel, 'Times New Roman', serif", DECO = "'Cinzel Decorative', Cinzel, 'Times New Roman', serif", MONO = "'Geist Mono', ui-monospace, monospace";
 
-// Kertas krem, bingkai ganda emas-hitam, ornamen wajik di sudut
 function tFrame() {
   const corner = (x, y, r) => `<g transform="translate(${x} ${y}) rotate(${r})"><path d="M0 0l9 0M0 0l0 9" stroke="${T.GOLD}" stroke-width="2"/><rect x="-3.5" y="-3.5" width="7" height="7" transform="rotate(45)" fill="${T.GOLD}" stroke="${T.INK}" stroke-width="1"/></g>`;
   return `<rect x="2" y="2" width="296" height="516" rx="14" fill="${T.CREAM}" stroke="${T.INK}" stroke-width="4"/>
@@ -185,14 +211,14 @@ function tFrame() {
     ${corner(18, 18, 0)}${corner(282, 18, 90)}${corner(282, 502, 180)}${corner(18, 502, 270)}`;
 }
 
-// Jendela lengkung: langit, sinar, bintang, bulan, ombak
 function tArch(o = {}) {
   const id = ++svgId, top = o.top ?? 82, bottom = o.bottom ?? 404, cx = 150, cy = o.sunY ?? 206;
   const path = `M38 ${bottom}V${top + 112}a112 112 0 0 1 224 0V${bottom}z`;
-  const rays = Array.from({ length: 24 }, (_, i) => {
-    const a = (i / 24) * Math.PI * 2, pt = (d) => `${(cx + Math.cos(a + d) * 300).toFixed(1)} ${(cy + Math.sin(a + d) * 300).toFixed(1)}`;
-    return `<path d="M${cx} ${cy}L${pt(-.05)}L${pt(.05)}z" fill="#fff" opacity="${i % 2 ? .05 : .11}"/>`;
-  }).join("");
+  // 24 sinar sebagai dua path (genap terang, ganjil redup) agar jauh lebih ringan saat kartu bergerak
+  const rays = [0, 1].map((odd) => `<path d="${Array.from({ length: 12 }, (_, j) => {
+    const a = ((2 * j + odd) / 24) * Math.PI * 2, pt = (d) => `${(cx + Math.cos(a + d) * 300).toFixed(1)} ${(cy + Math.sin(a + d) * 300).toFixed(1)}`;
+    return `M${cx} ${cy}L${pt(-.05)}L${pt(.05)}z`;
+  }).join("")}" fill="#fff" opacity="${odd ? .05 : .11}"/>`).join("");
   const stars = [[64, 150], [232, 140], [82, 250], [226, 262], [114, 118], [196, 108], [58, 320], [244, 318]]
     .map(([x, y], i) => `<path d="M${x} ${y - 6}l1.6 4.4 4.4 1.6-4.4 1.6-1.6 4.4-1.6-4.4-4.4-1.6 4.4-1.6z" fill="${T.GOLD2}" opacity="${.6 + (i % 3) * .15}"/>`).join("");
   const waves = [0, 1, 2].map((k) => {
@@ -217,10 +243,8 @@ function tSymbol(k, x, y, s, color = T.GOLD2) {
   return `<g transform="translate(${x - 50 * s} ${y - 50 * s}) scale(${s})" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="${T.INK}" stroke-width="${9 / s}" opacity=".55">${d}</g><g stroke="${color}" stroke-width="${4.2 / s}">${d}</g></g>`;
 }
 
-// Teks yang lebarnya dikunci (textLength), supaya tidak keluar pita apa pun hurufnya
 const tText = (txt, x, y, size, maxW, attrs) => `<text x="${x}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${size.toFixed(1)}" textLength="${Math.min(maxW, txt.length * size * .74).toFixed(0)}" lengthAdjust="spacingAndGlyphs" ${attrs}>${esc(txt)}</text>`;
 
-// Nama mata kuliah: satu baris, atau dua baris seimbang bila panjang
 function nameLines(name) {
   const up = name.toUpperCase(), w = up.split(" ");
   if (up.length <= 16 || w.length < 2) return [up];
@@ -243,12 +267,11 @@ function tRibbon(y, lines) {
     ${lines.map((l, i) => tText(l, 150, ty + i * size * 1.05, size, 200, `font-family="${SERIF}" font-weight="900" fill="${T.CREAM}"`)).join("")}`;
 }
 
-// 16 titik minggu; UTS dan UAS berbentuk wajik, minggu ini merah
-function tWeeks(y, has) {
-  return Array.from({ length: TOTAL }, (_, i) => {
-    const n = i + 1, x = 150 + (i - (TOTAL - 1) / 2) * 12.8;
-    if (EXAM[n]) return `<rect x="${x - 3}" y="${y - 3}" width="6" height="6" transform="rotate(45 ${x} ${y})" fill="${T.INK}"/>`;
-    return `<circle cx="${x}" cy="${y}" r="3.4" fill="${n === NOW ? T.RED : has(n) ? T.INK : T.CREAM}" stroke="${T.INK}" stroke-width="1.1"/>`;
+function tExams(y, c) {
+  return PARTS.map((p, i) => {
+    const x = 150 + (i ? 1 : -1) * 34;
+    return `<rect x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" transform="rotate(45 ${x} ${y})" fill="${c.ujian[p] ? T.RED : "none"}" stroke="${T.INK}" stroke-width="1.4"/>
+      <text x="${x + (i ? 10 : -10)}" y="${y + 3}" text-anchor="${i ? "start" : "end"}" font-family="${MONO}" font-size="9" fill="${T.INK}">${LABEL[p]}</text>`;
   }).join("");
 }
 
@@ -261,16 +284,15 @@ function svgFront(c, num) {
     ${tArch({ inner: tSymbol(c.simbol, 150, 206, 1.25) })}
     ${c.julukan ? tText(c.julukan.toUpperCase(), 150, 398, 11, 200, `font-family="${SERIF}" font-weight="700" fill="${T.CREAM}" stroke="${T.INK}" stroke-width="3" paint-order="stroke"`) : ""}
     ${tRibbon(416, lines)}
-    ${tText(`${JENIS[c.jenis].toUpperCase()} · ${filled(c)}/${N_LECT} MINGGU`, 150, two ? 484 : 474, 9, 180, `font-family="${MONO}" fill="${T.INK}"`)}
-    ${tWeeks(two ? 494 : 488, (n) => !!c.minggu[n])}</svg>`;
+    ${tText(`${JENIS[c.jenis].toUpperCase()} · ${filled(c)}/2 RANGKUMAN`, 150, two ? 484 : 474, 9, 180, `font-family="${MONO}" fill="${T.INK}"`)}
+    ${tExams(two ? 495 : 489, c)}</svg>`;
 }
 
-// Joker: dua arah. Atas langit biru (Teori), bawah merah tua terbalik (Praktikum), pita merah di tengah
 function svgJoker(g) {
   const [t, p] = g.items, name = g.main.nama.toUpperCase();
   const half = (c, sky, color) => `<g>${tArch({ top: 82, bottom: 236, sunY: 176, sky1: sky[0], sky2: sky[1], sky3: sky[2], plain: true, inner: tSymbol(c.simbol, 150, 176, .78, color) })}
     <text x="150" y="104" text-anchor="middle" font-family="${SERIF}" font-weight="900" font-size="16" letter-spacing="3" fill="${T.CREAM}" stroke="${T.INK}" stroke-width="3.5" paint-order="stroke">${JENIS[c.jenis].toUpperCase()}</text>
-    <text x="150" y="121" text-anchor="middle" font-family="${MONO}" font-size="9" letter-spacing="1" fill="${T.CREAM}" stroke="${T.INK}" stroke-width="2.5" paint-order="stroke">${filled(c)}/${N_LECT} MINGGU</text></g>`;
+    <text x="150" y="121" text-anchor="middle" font-family="${MONO}" font-size="9" letter-spacing="1" fill="${T.CREAM}" stroke="${T.INK}" stroke-width="2.5" paint-order="stroke">${filled(c)}/2 RANGKUMAN</text></g>`;
   const zero = `<path d="M128 22h44l-6 9 6 9h-44l6-9z" fill="${T.RED}" stroke="${T.INK}" stroke-width="2"/><text x="150" y="37" text-anchor="middle" font-family="${DECO}" font-weight="900" font-size="15" fill="${T.CREAM}">0</text>`;
   return `<svg viewBox="0 0 300 520" focusable="false">${tFrame()}<rect x="18" y="18" width="264" height="484" rx="4" fill="#efe1bf"/>
     ${half(t, ["#0a1550", "#1450ec", "#3ccbff"], T.GOLD2)}
@@ -281,14 +303,16 @@ function svgJoker(g) {
     ${zero}<g transform="rotate(180 150 260)">${zero}</g></svg>`;
 }
 
-// Punggung kartu: biru laut, bingkai emas, lingkaran 16 sinar (16 minggu), bulan sabit
 function svgBack() {
   const id = ++svgId, cx = 150, cy = 260;
-  const rays = Array.from({ length: 16 }, (_, i) => {
+  const line = { true: "", false: "" };
+  const dots = Array.from({ length: 16 }, (_, i) => {
     const a = (i / 16) * Math.PI * 2 - Math.PI / 2, big = i % 4 === 0, r2 = big ? 112 : 92, q = (r) => `${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`;
     const [dx, dy] = q(r2 + 7).split(" ");
-    return `<path d="M${q(52)}L${q(r2)}" stroke="${T.GOLD2}" stroke-width="${big ? 2.4 : 1.2}"/><circle cx="${dx}" cy="${dy}" r="${big ? 4 : 2.4}" fill="${i === 0 || i === 8 ? T.INK : T.GOLD2}" stroke="${T.GOLD2}" stroke-width="1"/>`;
+    line[big] += `M${q(52)}L${q(r2)}`;
+    return `<circle cx="${dx}" cy="${dy}" r="${big ? 4 : 2.4}" fill="${i === 0 || i === 8 ? T.INK : T.GOLD2}" stroke="${T.GOLD2}" stroke-width="1"/>`;
   }).join("");
+  const rays = `<path d="${line.true}" stroke="${T.GOLD2}" stroke-width="2.4"/><path d="${line.false}" stroke="${T.GOLD2}" stroke-width="1.2"/>${dots}`;
   const moons = [[74, 0], [446, 180]].map(([y, r]) => `<g transform="rotate(${r} 150 ${y})"><circle cx="150" cy="${y}" r="16" fill="none" stroke="${T.GOLD2}" stroke-width="1.4"/><path d="M153 ${y - 11}a12 12 0 1 0 0 22 9 9 0 1 1 0-22z" fill="${T.GOLD2}"/></g>`).join("");
   const stars = [[70, 120], [230, 120], [70, 400], [230, 400]].map(([x, y]) => `<path d="M${x} ${y - 9}l2.4 6.6 6.6 2.4-6.6 2.4-2.4 6.6-2.4-6.6-6.6-2.4 6.6-2.4z" fill="${T.GOLD2}"/>`).join("");
   return `<svg viewBox="0 0 300 520" focusable="false"><defs>
@@ -302,7 +326,6 @@ function svgBack() {
     <text x="${cx}" y="486" text-anchor="middle" font-family="${SERIF}" font-weight="700" font-size="10" letter-spacing="4" fill="${T.GOLD2}">SAINS DATA TERAPAN</text></svg>`;
 }
 
-// Urutan kartu: Joker di kedua ujung kipas, kartu bernomor di tengah
 function handOrder() {
   const jokers = GROUPS.filter((g) => g.items.length > 1), rest = GROUPS.filter((g) => g.items.length === 1);
   const out = [...rest];
@@ -312,11 +335,11 @@ function handOrder() {
 
 function cardHTML(g, i, num) {
   const joker = g.items.length > 1, m = g.main;
-  const count = g.items.map((c) => `${joker ? JENIS[c.jenis] + " " : ""}${filled(c)}/${N_LECT}`).join(" · ");
-  const tip = `<b>${joker ? "0 · Joker" : ROMAN[num]}</b> ${esc(m.nama)} · ${joker ? "" : JENIS[m.jenis] + " "}${count} minggu terisi`;
+  const count = g.items.map((c) => `${joker ? JENIS[c.jenis] + " " : ""}${filled(c)}/2`).join(" · ");
+  const tip = `<b>${joker ? "0 · Joker" : ROMAN[num]}</b> ${esc(m.nama)} · ${joker ? "" : JENIS[m.jenis] + " "}${count} rangkuman`;
   const label = joker
-    ? `Kartu Joker: ${m.nama}, ${g.items.map((c) => `${JENIS[c.jenis]} ${filled(c)}`).join(" dan ")} dari ${N_LECT} minggu terisi`
-    : `Kartu ${ROMAN[num]}: ${m.nama}, ${JENIS[m.jenis]}, ${filled(m)} dari ${N_LECT} minggu terisi`;
+    ? `Kartu Joker: ${m.nama}, ${g.items.map((c) => `${JENIS[c.jenis]} ${filled(c)}`).join(" dan ")} dari 2 rangkuman terisi`
+    : `Kartu ${ROMAN[num]}: ${m.nama}, ${JENIS[m.jenis]}, ${filled(m)} dari 2 rangkuman terisi`;
   const front = joker
     ? `<span class="tc-jh top">${svgJoker(g)}</span><span class="tc-jh bottom">${svgJoker(g)}</span>`
     : svgFront(m, num);
@@ -335,7 +358,6 @@ function viewCourses(anim) {
   const hand = stage.querySelector(".ks-view:last-child .tc-hand");
   const cs = [...hand.querySelectorAll(".tc")];
   layoutHand(hand);
-  // Tata ulang setiap kali ukuran kipas berubah (termasuk saat pertama kali tampil)
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(() => { if (!hand.isConnected) return ro.disconnect(); layoutHand(hand); });
     ro.observe(hand);
@@ -346,24 +368,23 @@ function viewCourses(anim) {
     c.addEventListener("click", () => pick(c, GROUPS.find((g) => g.key === c.dataset.g)));
   });
   hand.addEventListener("mouseleave", () => lift(hand, -1));
+  // Animasi masuk yang sudah selesai dilepas agar Chrome mempromosikan transisi hover ke GPU
+  hand.addEventListener("animationend", (e) => { if (e.animationName === "deal" || e.animationName === "flipIn") e.target.style.animation = "none"; });
   const start = Math.min(handFocus, cs.length - 1);
   cs.forEach((c, i) => (c.tabIndex = i === start ? 0 : -1));
   return cs;
 }
 
-// Posisi kartu dalam kipas (atau geser-samping di ponsel dan layar sempit)
 function layoutHand(hand) {
   if (!hand) return;
   const cs = [...hand.querySelectorAll(".tc")], n = cs.length;
   hand.classList.remove("swipe");
   const W = hand.clientWidth, cw = cs[0].offsetWidth;
   if (!W || !cw) return;
-  // Kartu miring memakan lebar lebih (~1.34x); sisakan ruang agar kartu tepi tidak terpotong
   const step = Math.min(cw * 0.9, (W - cw * 1.34) / (n - 1));
   const swipe = innerWidth <= 760 || step < cw * 0.55;
   hand.classList.toggle("swipe", swipe);
   if (swipe) { cs.forEach((c) => ["--x", "--y", "--r"].forEach((v) => c.style.setProperty(v, v === "--r" ? "0deg" : "0px"))); return; }
-  // Saat kartu disorot, tetangga bergeser memberi ruang, tapi tidak melewati tepi panggung
   const slack = (W - (n - 1) * step - cw * 1.34) / 2;
   hand.style.setProperty("--spread", Math.max(0, Math.min((cw - step) / 2, slack)) + "px");
   cs.forEach((c, i) => {
@@ -376,7 +397,6 @@ function layoutHand(hand) {
 }
 addEventListener("resize", () => layoutHand(stage.querySelector(".ks-view:last-child .tc-hand")));
 
-// Kartu yang disorot terangkat; tetangga bergeser memberi ruang; namanya tampil besar di bawah kipas
 function lift(hand, idx) {
   const cs = [...hand.querySelectorAll(".tc")];
   cs.forEach((c, i) => {
@@ -387,7 +407,6 @@ function lift(hand, idx) {
   if (tip) tip.innerHTML = idx < 0 ? TIP_DEFAULT : cs[idx].dataset.tip;
 }
 
-// Memilih kartu: kartu terbang ke tengah dan membalik (Joker: terbelah dua)
 function pick(card, g) {
   const hand = card.parentElement;
   if (hand.classList.contains("picking")) return;
@@ -410,16 +429,15 @@ function viewChoose(anim, origin) {
     <button class="rk-half ${c.jenis}" type="button" data-id="${esc(c.id)}">
       <span class="rk-half-label">${JENIS[c.jenis]}</span>
       <span class="rk-half-body">
-        ${miniRing(c).replace('class="ks-ring-mini"', 'class="ks-ring-mini rk-ring-big"')}
+        ${miniExams(c)}
         <b>${esc(c.nama)}</b>
         <small translate="no">${esc(c.dosen)}</small>
-        <span class="ks-count">${filled(c)} dari ${N_LECT} minggu terisi</span>
+        <span class="ks-count">${filled(c)} dari 2 rangkuman terisi</span>
       </span>
       <span class="rk-go">Pilih <kbd>${c.jenis === "teori" ? "&lt;" : "&gt;"}</kbd></span>
     </button>`;
   swap(`<div class="rk-choose">${group.items.map(half).join("")}</div><p class="tc-tip" aria-hidden="true"><span>Joker</span> ${esc(group.main.nama)} · pilih sisi</p>`, anim, origin);
   const halves = [...stage.querySelectorAll(".ks-view:last-child .rk-half")];
-  // Label besar (TEORI / PRAKTIKUM) dikecilkan bila tidak muat, tanpa memotong kata
   halves.forEach((h) => {
     const l = h.querySelector(".rk-half-label");
     let size = parseFloat(getComputedStyle(l).fontSize);
@@ -429,75 +447,76 @@ function viewChoose(anim, origin) {
   return halves;
 }
 
-// ---------- Langkah 2: lingkaran 16 minggu (16 di atas, UTS 8 di bawah) ----------
-function viewRing(anim, origin) {
-  const c = course;
-  const pos = (n, r) => { const a = (n / TOTAL) * 2 * Math.PI - Math.PI / 2; return `--x:calc(var(--d) * ${(r * Math.cos(a)).toFixed(4)});--y:calc(var(--d) * ${(r * Math.sin(a)).toFixed(4)})`; };
-  const first = NOW && !EXAM[NOW] ? NOW : nextLect(NOW || 0) || LECT[0];
-  const nodes = Array.from({ length: TOTAL }, (_, i) => {
-    const n = i + 1;
-    if (EXAM[n]) {
-      return `<span class="ks-exam-node${n === NOW ? " now" : ""}" style="${pos(n, .5)};--i:${i}" role="img" aria-label="Minggu ${n}, ${EXAM[n]}, ${weekRange(n)}${n === NOW ? ", minggu ini" : ""}" data-n="${n}"><span>${EXAM[n]}</span></span>`;
-    }
-    const cls = [c.minggu[n] ? "has" : "", n === NOW ? "now" : ""].join(" ").trim();
-    const label = `Minggu ${n}, ${weekRange(n)}${c.minggu[n] ? ", ada rangkuman" : ", belum ada rangkuman"}${n === NOW ? ", minggu ini" : ""}`;
-    return `<button class="ks-week ${cls}" type="button" data-n="${n}" style="${pos(n, .5)};--i:${i}" aria-label="${label}" tabindex="${n === first ? 0 : -1}">${n}</button>`;
-  }).join("");
-  swap(`
-    <div class="ks-orbit-wrap">
-      <span class="ks-atom" style="--rot:30deg;--dur:38s" aria-hidden="true"></span>
-      <span class="ks-atom" style="--rot:-30deg;--dur:52s" aria-hidden="true"></span>
-      <span class="ks-atom" style="--rot:90deg;--dur:64s" aria-hidden="true"></span>
-      <div class="ks-orbit" aria-hidden="true"></div>
-      <div class="ks-nucleus ${c.nama.length > 22 ? "long" : ""}"><div class="ks-nuc-in"><span class="rk-type ${c.jenis}">${JENIS[c.jenis]}</span><b>${esc(c.nama)}</b><small translate="no">${esc(c.dosen)}</small><span class="ks-hint" id="ks-hint" aria-live="polite">Pilih minggu</span></div></div>
-      <div role="group" aria-label="Minggu kuliah">${nodes}</div>
-    </div>
-    <p class="ks-hint-out" id="ks-hint-out" aria-hidden="true">Pilih minggu</p>
-    <div class="ks-legend" aria-hidden="true"><span><i class="l-has"></i>Ada rangkuman</span><span><i></i>Belum ada</span><span><i class="l-now"></i>Minggu ini</span><span><i class="l-exam"></i>UTS / UAS</span></div>`, anim, origin);
-  fitNucleus();
-  const btns = [...stage.querySelectorAll(".ks-view:last-child .ks-week")];
-  const hint = $("#ks-hint", stage.querySelector(".ks-view:last-child")), hintOut = $("#ks-hint-out", stage.querySelector(".ks-view:last-child"));
-  const say = (html) => { hint.innerHTML = hintOut.innerHTML = html; };
-  stage.querySelectorAll(".ks-view:last-child .ks-exam-node").forEach((x) => {
-    const n = +x.dataset.n;
-    x.addEventListener("mouseenter", () => say(`Minggu ${n} · ${EXAM[n]}<small>${weekRangeShort(n)} · tanpa rangkuman</small>`));
-  });
-  btns.forEach((b, i) => {
-    const n = +b.dataset.n;
-    const info = () => say(`Minggu ${n} · ${weekRangeShort(n)}${c.minggu[n] ? "" : "<small>belum ada rangkuman</small>"}`);
-    b.addEventListener("mouseenter", info);
-    b.addEventListener("focus", info);
-    b.addEventListener("click", () => openWeek(n, b));
-    b.addEventListener("keydown", (e) => {
-      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-      if (!d) return;
-      e.preventDefault();
-      const next = btns[(i + d + btns.length) % btns.length];
-      btns.forEach((x) => (x.tabIndex = -1)); next.tabIndex = 0; next.focus();
-    });
-  });
-  return btns;
+// ---------- Langkah 2: planet dua bulan (UTS & UAS) ----------
+let form = "uts";
+const PL = window.SDT && window.SDT.planet;
+const sceneEl = () => stage.querySelector(".ks-view:last-child .rk-scene");
+
+function panelHTML() {
+  const p = form, k = course.ujian[p], r = RANGE[p];
+  const tab = (q) => `<button type="button" class="rk-tab" data-go="${q}" aria-pressed="${q === p}">${LABEL[q]}${NOW && q === DEFAULT_PART ? "<small>sekarang</small>" : ""}</button>`;
+  return `<div class="rk-tabs" role="group" aria-label="Pilih ujian">${PARTS.map(tab).join("")}</div>
+    <p class="rk-kicker">${p === "uts" ? "Bulan pertama" : "Bulan kedua"} · minggu ${r[0]}-${r[1]}<br>${fmtShort.format(weekStart(r[0]))} - ${fmtYear.format(weekEnd(r[1]))}</p>
+    <h3 class="rk-big">${LABEL[p]}</h3>
+    <p class="rk-sum"><span>${esc(k ? k.judul : "Belum ada rangkuman")}</span></p>
+    <p class="rk-state">${k ? (k.status === "contoh" ? "Contoh" : "Ada rangkuman") : "Belum ditulis"}</p>
+    <button type="button" class="rk-open" data-n="${p}" aria-label="Buka rangkuman ${LABEL[p]}">Buka rangkuman <kbd aria-hidden="true">Enter</kbd></button>
+    <p class="rk-hint">${p === "uts" ? "Tekan <kbd>&gt;</kbd> untuk memutar orbit ke bulan UAS" : "Tekan <kbd>&lt;</kbd> untuk kembali ke bulan UTS"}</p>`;
 }
 
-// Kecilkan nama di inti lingkaran sampai kata terpanjang muat (tidak dipotong di tengah kata)
-function fitNucleus() {
-  const b = stage.querySelector(".ks-view:last-child .ks-nucleus b") || stage.querySelector(".ks-nucleus b");
-  if (!b) return;
-  b.style.fontSize = "";
-  const n = b.closest(".ks-nucleus");
-  // Semua baris teks harus berada di dalam lingkaran, bukan hanya di dalam kotak
-  const fits = () => {
-    if (b.scrollWidth > b.clientWidth + 1) return false;
-    const c = n.getBoundingClientRect(), cx = c.left + c.width / 2, cy = c.top + c.height / 2, R = c.width / 2 - 4;
-    return [...n.querySelectorAll(".ks-nuc-in > *")].filter((el) => el.offsetParent).every((el) => {
-      const rg = document.createRange(); rg.selectNodeContents(el);
-      return [...rg.getClientRects()].every((r) => [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]].every(([x, y]) => Math.hypot(x - cx, y - cy) <= R));
-    });
-  };
-  let size = parseFloat(getComputedStyle(b).fontSize);
-  while (!fits() && size > 8) { size -= 0.5; b.style.fontSize = size + "px"; }
+function viewForms(anim, origin) {
+  swap(`<div class="rk-scene"><div class="rk-night" aria-hidden="true"></div><div class="planet" aria-hidden="true"></div><div class="rk-panel"></div></div>`, anim, origin);
+  const scene = sceneEl();
+  scene.pl = PL && PL.create(scene.querySelector(".planet"));
+  scene.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    const moon = !b && e.target.closest(".planet") && scene.pl && scene.pl.hit(e.clientX, e.clientY);
+    if (b && b.dataset.n) openWeek(b.dataset.n, b);
+    else if (b && b.dataset.go) changeForm(b.dataset.go);
+    else if (moon === form) openWeek(form, scene.querySelector(".rk-open"));
+    else if (moon) changeForm(moon);
+  });
+  showForm(scene);
+  return scene;
 }
-addEventListener("resize", () => course && fitNucleus());
+
+function showForm(scene) {
+  scene.dataset.form = form;
+  scene.pl?.setT(form === "uas" ? 1 : 0);
+  scene.querySelector(".rk-panel").innerHTML = panelHTML();
+}
+const focusIn = (scene, sel) => scene.querySelector(`.rk-panel ${sel}`)?.focus({ preventScroll: true });
+const focusStart = (scene) => focusIn(scene, form === "uts" && DEFAULT_PART === "uas" ? '.rk-tab[data-go="uas"]' : ".rk-open");
+
+async function changeForm(to) {
+  const scene = sceneEl();
+  if (!scene || scene.dataset.busy || to === form || !PARTS.includes(to)) return;
+  form = to;
+  if (reduce || !scene.pl) { showForm(scene); focusIn(scene, ".rk-open"); return; }
+  scene.dataset.busy = "1";
+  scene.dataset.form = to;
+  const panel = scene.querySelector(".rk-panel");
+  panel.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(28px) skewX(-6deg)" }], { duration: 200, fill: "forwards" });
+  const a = to === "uas" ? 0 : 1, t0 = performance.now(), MS = 1100;
+  const ease = (x) => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  let swapped = false;
+  await new Promise((done) => {
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / MS);
+      scene.pl.setT(a + ease(k));
+      if (!swapped && k >= .55) {
+        swapped = true;
+        panel.getAnimations().forEach((x) => x.cancel());
+        panel.innerHTML = panelHTML();
+        panel.animate([{ opacity: 0, transform: "translateX(-28px) skewX(6deg)" }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.2,1.2,.4,1)" });
+        focusIn(scene, ".rk-open");
+      }
+      if (k < 1 && scene.isConnected) requestAnimationFrame(step); else done();
+    };
+    requestAnimationFrame(step);
+  });
+  delete scene.dataset.busy;
+}
 
 function swap(html, anim, origin) {
   const old = stage.querySelector(".ks-view");
@@ -517,7 +536,7 @@ function swap(html, anim, origin) {
   stage.appendChild(view);
 }
 
-// ---------- Langkah 3: halaman Notion ----------
+// ---------- Langkah 3: halaman Notion + Riwayat Revisi Appwrite + Kalkulator Statdas ----------
 const ICON = {
   book: '<path d="M3 3.5h4.5a2 2 0 0 1 2 2V16a1.6 1.6 0 0 0-1.6-1.6H3zM16.5 3.5H12a2 2 0 0 0-2 2V16a1.6 1.6 0 0 1 1.6-1.6h4.9z"/>',
   tag: '<path d="M3 3h6.5l7 7-6.5 6.5-7-7z"/><circle cx="6.5" cy="6.5" r="1"/>',
@@ -529,39 +548,42 @@ const ICON = {
 const ico = (k) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
 function openWeek(n, from, force) {
-  if (!n || EXAM[n] || n < 1 || n > TOTAL) return;
+  if (!PARTS.includes(n)) return;
   if (edit && !force) return leaveEdit(() => openWeek(n, from, true));
   page.classList.remove("editing");
   if (!force) bar();
   editBtn.hidden = !canEdit;
+  calcBtn.hidden = course.grup !== "statistika";
   week = n;
   if (from) lastFocus = from;
-  const k = course.minggu[n];
+  const k = course.ujian[n], r = RANGE[n];
   const status = k ? (k.status === "contoh" ? ["contoh", "Contoh"] : ["selesai", "Selesai"]) : ["kosong", "Belum ada"];
   $("#np-path").innerHTML = crumbParts().map((p) => `<li>${esc(p)}</li>`).join("");
-  const pv = prevLect(n), nx = nextLect(n);
+  const pv = prevPart(n), nx = nextPart(n);
   $("#np-prev").disabled = !pv;
   $("#np-next").disabled = !nx;
   $("#np-body").innerHTML = `
-    <div class="np-icon" aria-hidden="true"><span>${n}</span></div>
-    <h1 class="np-title" id="np-title">${esc(k ? k.judul : "Minggu " + n)}</h1>
+    <div class="np-icon" aria-hidden="true"><span>${LABEL[n]}</span></div>
+    <h1 class="np-title" id="np-title">${esc(k ? k.judul : "Rangkuman " + LABEL[n])}</h1>
     <dl class="np-props">
       <dt>${ico("book")}Mata kuliah</dt><dd>${esc(course.nama)}</dd>
       <dt>${ico("tag")}Jenis</dt><dd><span class="np-tag ${course.jenis}">${JENIS[course.jenis]}</span></dd>
-      <dt>${ico("cal")}Minggu</dt><dd>Minggu ${n} \u00b7 ${fmtShort.format(weekStart(n))} - ${fmtYear.format(weekEnd(n))}</dd>
+      <dt>${ico("cal")}Cakupan</dt><dd>Minggu ${r[0]}-${r[1]} \u00b7 ${fmtShort.format(weekStart(r[0]))} - ${fmtYear.format(weekEnd(r[1]))}</dd>
       <dt>${ico("user")}Dosen</dt><dd translate="no">${esc(course.dosen)}</dd>
       <dt>${ico("pen")}Penulis</dt><dd translate="no">${esc(k ? k.penulis || "-" : "-")}</dd>
       <dt>${ico("dot")}Status</dt><dd><span class="np-tag ${status[0]}">${status[1]}</span></dd>
     </dl>
     <hr class="np-hr">
-    <div class="np-content">${k ? render(k.isi) : `<p class="np-empty">Belum ada rangkuman untuk minggu ini. ${canEdit ? "Tekan <b>Sunting</b> untuk menulisnya." : "Tambahkan di <code>data/rangkuman.js</code>."}</p>`}</div>
+    <div class="np-content">${k ? render(k.isi) : `<p class="np-empty">Belum ada rangkuman ${LABEL[n]}. ${canEdit ? "Tekan <b>Sunting</b> untuk menulisnya." : "Tambahkan di <code>data/rangkuman.js</code>."}</p>`}</div>
     ${metaLine(k)}
     <div id="np-revisions-box" class="np-revisions-box" hidden style="margin:1rem 0;padding:.9rem 1rem;background:rgba(6,18,79,.65);border:1px solid var(--edge);"></div>
     <div class="np-pager">
-      <button type="button" data-go="${pv || ""}" ${pv ? "" : "disabled"}><small>Sebelumnya${pv && EXAM[n - 1] ? " · sebelum " + EXAM[n - 1] : ""}</small>&lt; ${pv ? "Minggu " + pv : "Awal semester"}</button>
-      <button type="button" data-go="${nx || ""}" ${nx ? "" : "disabled"}><small>Berikutnya${nx && EXAM[n + 1] ? " · setelah " + EXAM[n + 1] : ""}</small>${nx ? "Minggu " + nx : "Akhir semester"} &gt;</button>
+      <button type="button" data-go="${pv || ""}" ${pv ? "" : "disabled"}><small>Sebelumnya</small>&lt; ${pv ? "Rangkuman " + LABEL[pv] : "Awal semester"}</button>
+      <button type="button" data-go="${nx || ""}" ${nx ? "" : "disabled"}><small>Berikutnya</small>${nx ? "Rangkuman " + LABEL[nx] : "Akhir semester"} &gt;</button>
     </div>`;
-  $("#np-body").querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => openWeek(+b.dataset.go)));
+  $("#np-body").querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => openWeek(b.dataset.go)));
+
+  // Riwayat Revisi Appwrite (summary_revisions) tetap berfungsi penuh
   const revBtn = $("#np-rev-btn");
   const revBox = $("#np-revisions-box");
   if (revBtn && revBox && k && k.id && window.SDT && window.SDT.services) {
@@ -571,48 +593,67 @@ function openWeek(n, from, force) {
       revBox.innerHTML = `<p style="margin:0;font-size:.82rem;color:var(--text-dim);">Memuat riwayat revisi...</p>`;
       const revs = await window.SDT.services.listSummaryRevisions(k.id);
       if (!revs.length) {
-        revBox.innerHTML = `<p style="margin:0;font-size:.82rem;color:var(--text-dim);">Belum ada catatan revisi untuk minggu ini.</p>`;
+        revBox.innerHTML = `<p style="margin:0;font-size:.82rem;color:var(--text-dim);">Belum ada catatan revisi untuk bagian ini.</p>`;
         return;
       }
       const isLogged = window.SDT.auth && window.SDT.auth.state && window.SDT.auth.state.isLoggedIn;
       revBox.innerHTML = `<p style="margin:0 0 .6rem;font:700 .78rem var(--mono);text-transform:uppercase;color:var(--aqua);">Riwayat Revisi (${revs.length})</p>`
-        + revs.map((r, idx) => `
+        + revs.map((rItem, idx) => `
           <div style="padding:.55rem 0;border-top:1px solid rgba(255,255,255,.1);display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;">
             <div>
-              <b style="font-size:.82rem;color:var(--paper);">${esc(r.edited_by_nama || "Mahasiswa")}</b>
-              <span style="display:block;font-size:.72rem;color:var(--text-dim);">${r.$createdAt ? esc(fmtStamp.format(new Date(r.$createdAt))) : ""} &middot; ${esc(r.catatan_perubahan || "Suntingan")}</span>
+              <b style="font-size:.82rem;color:var(--paper);">${esc(rItem.edited_by_nama || "Mahasiswa")}</b>
+              <span style="display:block;font-size:.72rem;color:var(--text-dim);">${rItem.$createdAt ? esc(fmtStamp.format(new Date(rItem.$createdAt))) : ""} &middot; ${esc(rItem.catatan_perubahan || "Suntingan")}</span>
             </div>
-            ${isLogged && r.isi_snapshot ? `<button type="button" class="ed-ghost btn-restore-rev" data-idx="${idx}" style="font-size:.72rem;padding:.28rem .55rem;">Pulihkan</button>` : ""}
+            ${isLogged && rItem.isi_snapshot ? `<button type="button" class="ed-ghost btn-restore-rev" data-idx="${idx}" style="font-size:.72rem;padding:.28rem .55rem;">Pulihkan</button>` : ""}
           </div>
         `).join("");
       revBox.querySelectorAll(".btn-restore-rev").forEach((b) => {
         b.addEventListener("click", async () => {
           const rev = revs[Number(b.dataset.idx)];
-          if (!rev || !confirm(`Pulihkan rangkuman ke versi yang disunting oleh ${rev.edited_by_nama || "Mahasiswa"}?`)) return;
-          try {
-            const newVersi = await cloud.simpan(docId(course, n), { judul: k.judul, penulis: k.penulis || rev.edited_by_nama, isi: rev.isi_snapshot }, k.versi);
-            course.minggu[n] = { ...k, isi: rev.isi_snapshot, versi: newVersi };
-            openWeek(n, null, true);
-            bar("Versi rangkuman berhasil dipulihkan.");
-          } catch (err) {
-            bar(err.message || "Gagal memulihkan versi.");
-          }
+          if (!rev) return;
+          bar(`Pulihkan rangkuman ke versi ${rev.edited_by_nama || "Mahasiswa"}?`, [
+            ["Ya, Pulihkan", async () => {
+              bar();
+              try {
+                const newVersi = await cloud.simpan(docId(course, n), { judul: k.judul, penulis: k.penulis || rev.edited_by_nama, isi: rev.isi_snapshot }, k.versi);
+                course.ujian[n] = { ...k, isi: rev.isi_snapshot, versi: newVersi };
+                openWeek(n, null, true);
+                bar("Versi rangkuman berhasil dipulihkan.");
+              } catch (err) {
+                bar(err.message || "Gagal memulihkan versi.");
+              }
+            }, true],
+            ["Batal", () => bar()]
+          ]);
         });
       });
     });
   }
+
   page.scrollTop = 0;
   pageWrap.classList.add("show");
-  root.inert = true;                       // halaman bacaan bersifat modal
+  root.inert = true;
   crumb();
   setHash();
   setTimeout(() => page.focus({ preventScroll: true }), 60);
 }
-$("#np-prev").addEventListener("click", () => week && openWeek(prevLect(week)));
-$("#np-next").addEventListener("click", () => week && openWeek(nextLect(week)));
+$("#np-prev").addEventListener("click", () => week && openWeek(prevPart(week)));
+$("#np-next").addEventListener("click", () => week && openWeek(nextPart(week)));
 $("#np-close").addEventListener("click", () => closeWeek());
 
-// Layar penuh (Fullscreen API). Disembunyikan bila peramban tidak mendukung (mis. iPhone, pratinjau tertanam)
+// Kalkulator Statdas (assets/kalkulator-statdas.html) dimuat lazy saat pertama kali dibuka
+const calcBtn = $("#np-calc");
+const focusCalc = () => { try { calcFrame.contentWindow && calcFrame.contentWindow.focus(); } catch {} };
+function openCalculator() {
+  if (!calcFrame.getAttribute("src")) calcFrame.src = "assets/kalkulator-statdas.html";
+  if (!calcDlg.open) calcDlg.showModal();
+  focusCalc();
+}
+calcBtn.addEventListener("click", openCalculator);
+calcFrame.addEventListener("load", () => calcDlg.open && focusCalc());
+calcCloseBtn.addEventListener("click", () => calcDlg.close());
+
+// Layar penuh (Fullscreen API)
 const fsBtn = $("#np-full");
 const fsOn = () => document.fullscreenElement === pageWrap;
 if (!(document.fullscreenEnabled && pageWrap.requestFullscreen)) fsBtn.hidden = true;
@@ -641,16 +682,18 @@ function closeWeek(force) {
   root.inert = false;
   crumb();
   setHash();
-  const target = stage.querySelector(`.ks-week[data-n="${n}"]`) || lastFocus;
+  const scene = sceneEl();
+  if (scene && n && n !== form) { form = n; showForm(scene); }
+  const target = scene?.querySelector(".rk-panel .rk-open") || lastFocus;
   if (target && document.contains(target)) target.focus({ preventScroll: true });
 }
 
-// ---------- Sunting di tempat (disimpan di Firebase; lihat assets/js/awan.js dan SUNTING.md) ----------
+// ---------- Sunting di tempat (terhubung Appwrite melalui assets/js/awan.js) ----------
 const cloud = window.SDT && window.SDT.awan;
 const canEdit = !!(cloud && cloud.aktif);
 const editBtn = $("#np-edit");
 const barEl = $("#np-bar");
-let edit = null;                 // { n, versi, dirty } selama menyunting
+let edit = null;
 let cloudState = canEdit ? "memuat" : "mati", cloudReady = null;
 const docId = (c, n) => `${c.id}__${n}`;
 const fmtStamp = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -659,14 +702,13 @@ function metaLine(k) {
   const parts = [];
   if (k && k.versi) parts.push("Terakhir diubah " + fmtStamp.format(new Date(k.versi)) + (k.penulis ? " oleh " + k.penulis : ""));
   if (cloudState === "gagal") parts.push("Versi terbaru tidak bisa dimuat; yang tampil salinan bawaan situs.");
-  const revBtn = (k && k.id) ? ` <button type="button" id="np-rev-btn" class="ed-link" style="margin-left:.5rem;font-size:.75rem;color:var(--aqua);cursor:pointer;">📜 Riwayat Revisi</button>` : "";
+  const revBtn = (k && k.id) ? ` <button type="button" id="np-rev-btn" class="ed-link" style="margin-left:.5rem;font-size:.75rem;color:#0d3fe6;cursor:pointer;">Riwayat Revisi</button>` : "";
   return (parts.length || revBtn) ? `<p class="np-meta">${esc(parts.join(" · "))}${revBtn}</p>` : "";
 }
 
-// Bilah pesan di bawah bilah atas. buttons: [[label, fungsi, utama?], ...]
 function bar(text, buttons) {
   barEl.hidden = !text;
-  barEl.innerHTML = "";
+  barEl.replaceChildren();
   if (!text) return;
   barEl.setAttribute("role", buttons ? "alertdialog" : "status");
   if (buttons) barEl.setAttribute("aria-label", text); else barEl.removeAttribute("aria-label");
@@ -683,9 +725,9 @@ function bar(text, buttons) {
 }
 
 function applyCloud(docs) {
-  D.matkul.forEach((c) => LECT.forEach((n) => {
+  D.matkul.forEach((c) => PARTS.forEach((n) => {
     const d = docs[docId(c, n)];
-    if (d) c.minggu[n] = { id: d.id, judul: d.judul, penulis: d.penulis, isi: d.isi, versi: d.versi };
+    if (d) c.ujian[n] = { id: d.id, judul: d.judul, penulis: d.penulis, isi: d.isi, versi: d.versi };
   }));
 }
 function loadCloud() {
@@ -693,15 +735,14 @@ function loadCloud() {
   cloudReady = cloud.muat().then((docs) => { applyCloud(docs); cloudState = "siap"; }, () => { cloudState = "gagal"; }).then(refresh);
   return cloudReady;
 }
-// Gambar ulang tampilan yang sedang terbuka setelah data berubah
 function refresh() {
   if (!document.body.classList.contains("ks-open") || edit) return;
   const had = stage.contains(document.activeElement);
-  if (stage.querySelector(".picking")) return;                // kartu sedang terbang; tampilan berikutnya sudah memakai data baru
-  if (course) viewRing(null);
+  if (stage.querySelector(".picking")) return;
+  if (course) viewForms(null);
   else if (group && group.items.length > 1) viewChoose(null);
   else viewCourses("out");
-  if (had) (stage.querySelector(".ks-week[tabindex='0'], .rk-half, .tc[tabindex='0']") || $("#ks-back", root)).focus({ preventScroll: true });
+  if (had) (stage.querySelector(".rk-panel .rk-open") || stage.querySelector(".rk-half, .tc[tabindex='0']") || $("#ks-back", root)).focus({ preventScroll: true });
   if (week && !$("#np-body .ed-login")) { const y = page.scrollTop; openWeek(week, null, true); page.scrollTop = y; }
 }
 
@@ -734,13 +775,13 @@ function showLogin() {
     <p class="ed-err" id="ed-err" role="alert"></p>
     <div class="ed-actions"><button class="ed-primary" type="submit">Masuk</button><button class="ed-ghost" type="button" id="ed-batal">Batal</button></div>
   </form>`;
-  const form = $(".ed-login", box), err = $("#ed-err", box);
+  const loginForm = $(".ed-login", box), err = $("#ed-err", box);
   $("#ed-batal", box).addEventListener("click", () => openWeek(week, null, true));
-  form.addEventListener("submit", async (e) => {
+  loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = $("#ed-email", box).value.trim(), sandi = $("#ed-sandi", box).value;
     if (!email || !sandi) { err.textContent = "Isi NRP/email dan kata sandi."; return; }
-    const btn = form.querySelector("[type=submit]");
+    const btn = loginForm.querySelector("[type=submit]");
     btn.disabled = true; err.textContent = "";
     try { await cloud.masuk(email, sandi); showEditor(); }
     catch (x) { err.textContent = x.message; btn.disabled = false; }
@@ -752,7 +793,7 @@ addEventListener("resize", () => { const ta = $("#ed-isi"); if (edit && ta) { ta
 const TOOLS = [["h2", "Judul", "## "], ["h3", "Subjudul", "### "], ["ul", "Poin", "- "], ["ol", "Nomor", "1. "], ["todo", "Centang", "- [ ] "], ["quote", "Kutipan", "> "], ["note", "Catatan", "! "], ["toggle", "Buka-tutup", "+ "], ["hr", "Garis", "---"], ["b", "Tebal", "**"], ["i", "Miring", "*"], ["code", "Kode", "`"]];
 
 function showEditor() {
-  const n = week, k = course.minggu[n];
+  const n = week, k = course.ujian[n];
   edit = { n, versi: (k && k.versi) || null, dirty: false };
   const draft = getDraft();
   const v = draft || { judul: k ? k.judul : "", penulis: (k && k.status !== "contoh" && k.penulis) ? k.penulis : (cloud.pengguna() || ""), isi: k ? String(k.isi || "").trim() : "" };
@@ -808,7 +849,6 @@ function showEditor() {
     changed(); paint();
   }));
 
-  // Enter melanjutkan daftar; Enter pada baris daftar yang kosong mengakhirinya
   ta.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey || e.isComposing || ta.selectionStart !== ta.selectionEnd) return;
     const s = ta.selectionStart, val = ta.value, ls = val.lastIndexOf("\n", s - 1) + 1, line = val.slice(ls, s);
@@ -832,7 +872,6 @@ function showEditor() {
   setTimeout(() => (judul.value ? ta : judul).focus({ preventScroll: true }), 80);
 }
 
-// Meninggalkan mode sunting; bila ada perubahan belum tersimpan, tanya dulu
 function leaveEdit(then) {
   const done = () => { setDraft(null); edit = null; bar(); then(); };
   if (!edit.dirty) return done();
@@ -850,10 +889,11 @@ async function save() {
   edit.busy = true; btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
     const versi = await cloud.simpan(id, data, edit.versi);
-    course.minggu[n] = { ...data, versi };
+    course.ujian[n] = { ...(course.ujian[n] || {}), ...data, versi };
     setDraft(null);
     edit = null;
-    viewRing(null);
+    loadCloud(); // segarkan id dokumen untuk Riwayat Revisi
+    viewForms(null);
     openWeek(n, null, true);
     bar("Tersimpan. Semua pengunjung kini melihat versi ini.");
   } catch (x) {
@@ -866,18 +906,17 @@ async function save() {
           catch (y) { err.textContent = y.message; }
         }, true],
         ["Buang tulisan saya, lihat versi terbaru", async () => {
-          try { const d = await cloud.ambil(id); if (d) course.minggu[n] = d; } catch {}
-          setDraft(null); edit = null; viewRing(null); openWeek(n, null, true);
+          try { const d = await cloud.ambil(id); if (d) course.ujian[n] = d; } catch {}
+          setDraft(null); edit = null; viewForms(null); openWeek(n, null, true);
         }]
       ]);
     } else if (x.kode === "sesi") {
-      edit = null;                                    // draf tetap tersimpan di peramban dan dipulihkan setelah masuk
+      edit = null;
       showLogin();
       $("#ed-err").textContent = "Sesi berakhir. Masuk lagi; tulisan Anda aman dan akan dipulihkan.";
     } else err.textContent = x.message;
   }
 }
-
 
 // ---------- Navigasi ----------
 function setHash() {
@@ -891,7 +930,7 @@ function crumbParts() {
   const parts = ["Rangkuman"];
   if (group && group.items.length > 1) parts.push(group.main.nama);
   if (course) parts.push(group && group.items.length > 1 ? JENIS[course.jenis] : course.nama);
-  if (week) parts.push("Minggu " + week);
+  if (week) parts.push(LABEL[week]);
   return parts;
 }
 
@@ -899,6 +938,8 @@ function open(path = "") {
   document.body.classList.add("ks-open");
   document.querySelector("main")?.setAttribute("inert", "");
   setLeft();
+  markFull();
+  PL && PL.warm();
   const seg = path.split("/").filter(Boolean);
   week = null; course = null; group = null; edit = null;
   page.classList.remove("editing");
@@ -908,16 +949,19 @@ function open(path = "") {
   if (seg[0] === "g") group = GROUPS.find((g) => g.key === seg[1]) || null;
   else if (seg[0]) { course = D.matkul.find((c) => c.id === seg[0]) || null; group = course ? groupOf(course) : null; }
   crumb();
-  if (course) viewRing(null);
+  form = PARTS.includes(seg[1]) ? seg[1] : "uts";
+  if (course) viewForms(null);
   else if (group && group.items.length > 1) viewChoose(null);
   else { group = null; viewCourses(null); }
-  const n = +seg[1];
-  if (course && n >= 1 && n <= TOTAL && !EXAM[n]) openWeek(n);
-  else setTimeout(() => (stage.querySelector(".ks-week[tabindex='0'], .rk-half, .tc[tabindex='0']") || $("#ks-back", root)).focus({ preventScroll: true }), 80);
+  if (course && PARTS.includes(seg[1])) openWeek(seg[1]);
+  else setTimeout(() => {
+    const scene = sceneEl();
+    if (scene) focusStart(scene);
+    else (stage.querySelector(".rk-half, .tc[tabindex='0']") || $("#ks-back", root)).focus({ preventScroll: true });
+  }, 80);
   setHash();
 }
 
-// Titik asal zoom: elemen yang diklik, atau tengah panggung (setelah kartu terbang ke tengah)
 function originOf(el) {
   const r = (el || stage).getBoundingClientRect();
   return { x: r.left + r.width / 2, y: el ? r.top + r.height / 2 : r.top + r.height * 0.48 };
@@ -936,9 +980,10 @@ function openCourse(id, from) {
   course = D.matkul.find((c) => c.id === id);
   group = groupOf(course);
   crumb();
-  const btns = viewRing("in", originOf(from));
+  form = "uts";
+  const scene = viewForms("in", originOf(from));
   setHash();
-  setTimeout(() => (btns.find((b) => b.tabIndex === 0) || btns[0]).focus({ preventScroll: true }), 120);
+  setTimeout(() => focusStart(scene), 120);
 }
 
 function back() {
@@ -967,13 +1012,15 @@ function back() {
     setTimeout(() => stage.querySelector(`.ks-view:last-child .tc[data-g="${key}"]`)?.focus({ preventScroll: true }), 120);
     return;
   }
-  close();
+  if (window.SDT && window.SDT.sapu) window.SDT.sapu(close);
+  else close();
 }
 
 function close() {
+  if (!document.body.classList.contains("ks-open")) return;
   document.body.classList.remove("ks-open");
   document.querySelector("main")?.removeAttribute("inert");
-  stage.innerHTML = "";
+  stage.replaceChildren();
   course = group = week = null;
   setUrl(location.pathname + location.search);
   document.querySelector('.item[href="#rangkuman"]')?.focus({ preventScroll: true });
@@ -982,16 +1029,20 @@ function close() {
 $("#ks-back", root).addEventListener("click", back);
 
 document.addEventListener("keydown", (e) => {
-  if (!document.body.classList.contains("ks-open")) return;
+  if (calcDlg.open) {
+    e.stopImmediatePropagation();
+    if (e.key === "Escape") { e.preventDefault(); calcDlg.close(); }
+    return;
+  }
+  if (!document.body.classList.contains("ks-open") || document.body.classList.contains("open")) return;
   if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); back(); return; }
   if (edit && (e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) { e.preventDefault(); e.stopImmediatePropagation(); save(); return; }
   if (week && (e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, textarea")) {
     e.preventDefault(); e.stopImmediatePropagation(); toggleFullscreen(); return;
   }
-  // Di halaman bacaan: panah kiri/kanan berpindah minggu
   if (week && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.target.closest("input, textarea")) {
     e.preventDefault();
-    openWeek(e.key === "ArrowRight" ? nextLect(week) : prevLect(week));
+    openWeek(e.key === "ArrowRight" ? nextPart(week) : prevPart(week));
     e.stopImmediatePropagation();
     return;
   }
@@ -1006,16 +1057,24 @@ document.addEventListener("keydown", (e) => {
     e.stopImmediatePropagation();
     return;
   }
+  if (course && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    changeForm(e.key === "ArrowRight" ? "uas" : "uts");
+    e.stopImmediatePropagation();
+    return;
+  }
   if (!course && group && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     const h = stage.querySelectorAll(".ks-view:last-child .rk-half");
     if (h.length === 2) { e.preventDefault(); h[e.key === "ArrowLeft" ? 0 : 1].focus(); }
     e.stopImmediatePropagation();
     return;
   }
-  if (["ArrowUp", "ArrowDown", "w", "W", "s", "S", "m", "M"].includes(e.key) && !e.target.closest(".ks-week")) e.stopImmediatePropagation();
+  if (["ArrowUp", "ArrowDown", "w", "W", "s", "S", "m", "M"].includes(e.key)) e.stopImmediatePropagation();
 }, true);
 
 if (canEdit) loadCloud();
 
-window.KS = { open, isOpen: () => document.body.classList.contains("ks-open"), render };
+window.SDT = window.SDT || {};
+window.SDT.openCalculator = openCalculator;
+window.KS = { open, close, isOpen: () => document.body.classList.contains("ks-open"), render };
 })();

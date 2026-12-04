@@ -1036,6 +1036,16 @@ function makePanels(data, now = new Date()) {
       return {
         sub: "Pusat kumpulan tautan dan portal penting kelas",
         html: `
+          <div class="calc-banner">
+            <div class="calc-banner-info">
+              <h3>Kalkulator Ilmiah &amp; Statdas</h3>
+              <p>Kalkulator ilmiah lengkap + mode Statistika Dasar (Data Tunggal, Sturges, Berkelompok, Regresi &amp; Distribusi Normal). Tahan <b>=</b> atau ketik <b>016 =</b> untuk mode Statdas.</p>
+            </div>
+            <button type="button" class="btn-p3" id="btn-open-calc-tautan" style="font-size:.82rem;padding:.45rem .9rem;">
+              <span>Buka Kalkulator</span>
+            </button>
+          </div>
+
           <div class="links-filter-row">
             ${CATEGORIES.map((cat) => `
               <button type="button" class="links-filter-chip ${cat === filterCat ? 'active' : ''}" data-cat="${esc(cat)}">
@@ -1092,6 +1102,9 @@ function makePanels(data, now = new Date()) {
           </div>
         `,
         after(body) {
+          body.querySelector("#btn-open-calc-tautan")?.addEventListener("click", () => {
+            if (window.SDT && window.SDT.openCalculator) window.SDT.openCalculator();
+          });
           body.querySelectorAll(".links-filter-chip").forEach((b) => b.addEventListener("click", () => {
             rerender(b.dataset.cat);
           }));

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kalkulator Statdas</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1714);--ink:light-dark(#10201c,#e7f0ec);--mute:light-dark(#4d5f59,#9fb3ab);--line:light-dark(#d9e3df,#25362f);--card:light-dark(#f4f8f6,#12221d);--g:#00463c;--lime:#e6f5c8;--co:#ff6f59;--acc:light-dark(#00463c,#bfe59a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:"Inter Tight",Inter,sans-serif;margin:0;line-height:1.1}
+header{background:var(--g);color:var(--lime);padding:clamp(24px,4vw,44px) max(5vw,16px) 0}
+header h1{font-size:clamp(32px,5vw,48px);color:#fff;text-wrap:balance}
+header p{margin:8px 0 18px;max-width:62ch;color:#cfe6d6}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs button{flex:none;font:600 15px Inter,sans-serif;color:#cfe6d6;background:transparent;border:0;border-radius:10px 10px 0 0;padding:12px 16px;min-height:44px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+.tabs button:focus-visible,button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--co);outline-offset:2px}
+main{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(5vw,16px) 64px}
+section[hidden]{display:none}
+.work{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:860px){.work{grid-template-columns:minmax(0,1fr)}}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+label:first-child{margin-top:0}
+textarea,input,select{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+textarea{min-height:130px;resize:vertical;font-variant-numeric:tabular-nums}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.btn{font:600 14px Inter,sans-serif;background:transparent;color:var(--acc);border:1px solid var(--line);border-radius:10px;padding:8px 14px;min-height:44px;cursor:pointer;margin-top:10px}
+.res{display:grid;gap:18px}
+.hero{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+.hero span{font-size:15px;color:var(--mute);font-weight:600}
+.hero b{font:700 clamp(44px,8vw,72px)/1 "Inter Tight",sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
+.hero em{font-style:normal;color:var(--mute);font-size:15px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:0;margin:0;border-top:1px solid var(--line)}
+.kv div{padding:10px 8px 10px 0;border-bottom:1px solid var(--line)}
+.kv dt{font-size:13px;color:var(--mute)}
+.kv dd{margin:0;font:600 20px "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig{position:relative;min-height:240px;background:var(--card);border-radius:14px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.err{color:var(--co);font-weight:600}
+.out{margin-top:clamp(28px,4vw,48px)}
+.out h2{font-size:28px;margin-bottom:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:13px;color:var(--mute);font-weight:600}
+th:first-child,td:first-child{text-align:left}
+tfoot td{font-weight:700;border-top:2px solid var(--ink)}
+ol.steps{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:4px}
+ol.steps>li{counter-increment:s;position:relative;padding:16px 0 16px 48px;border-bottom:1px solid var(--line)}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:14px;width:32px;height:32px;border-radius:50%;background:var(--g);color:var(--lime);display:grid;place-items:center;font:700 15px "Inter Tight",sans-serif}
+ol.steps h4{font-size:18px;margin-bottom:4px}
+ol.steps p{margin:4px 0;max-width:70ch}
+.m{overflow-x:auto;overflow-y:hidden;padding:2px 0}
+mjx-container[display="true"]{margin:.5em 0!important;text-align:left!important}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.chips span{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:14px;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mute);margin-top:20px}
+@media(max-width:600px){table{font-size:13px}ol.steps>li{padding-left:40px}}
+[hidden]{display:none!important}
+.back{font:600 14px Inter,sans-serif;background:transparent;color:var(--lime);border:1px solid #2f6b5f;border-radius:10px;padding:8px 14px;min-height:44px;margin-bottom:16px;cursor:pointer}
+#calc{--cbg:light-dark(#f4f4f4,#000);--ck:light-dark(#ffffff,#232323);--cn:light-dark(#111,#fff);--cs:light-dark(#6b6b6b,#bdbdbd);--or:#f0861d;position:fixed;inset:0;display:flex;flex-direction:column;background:var(--cbg);color:var(--cn);padding:12px 16px 20px;overflow-y:auto;user-select:none;-webkit-user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.cbar{display:flex;justify-content:center;align-items:baseline;gap:10px;font:600 22px Inter,sans-serif;padding:8px 0}
+.cbar span{font-size:12px;color:var(--cs);font-weight:500}
+.disp{flex:1;min-height:140px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:6px;padding:8px 6px 18px;overflow:hidden;text-align:right;width:100%;margin:0 auto}
+.disp,#keys{max-width:min(560px,max(260px,100dvh - 290px))}
+#hist{display:grid;gap:6px;justify-items:end}
+#hist div{color:var(--cs);font-size:clamp(18px,5.5vw,26px);word-break:break-all}
+#expr{font:500 clamp(40px,13vw,64px)/1.1 Inter,sans-serif;word-break:break-all;font-variant-numeric:tabular-nums}
+#prev{color:var(--cs);font-size:22px;min-height:30px}
+#keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(8px,2.6vw,14px);width:100%;margin:0 auto}
+#keys button{aspect-ratio:1.4;border:0;border-radius:clamp(16px,5vw,24px);background:var(--ck);color:var(--cn);font:400 clamp(22px,6.5vw,30px) Inter,sans-serif;cursor:pointer;min-height:44px;padding:0}
+#keys button.s{color:var(--cs);font-size:clamp(16px,4.8vw,22px)}
+#keys button.o{color:var(--or)}
+#keys button.eq{background:var(--or);color:#fff}
+#keys button.on{outline:2px solid var(--or)}
+#keys button:active{filter:brightness(1.35)}
+#keys.basic{grid-template-columns:repeat(4,minmax(0,1fr))}#keys.basic [data-sci]{display:none}#keys.basic button{aspect-ratio:1.15}
+@media(prefers-reduced-motion:no-preference){.fig svg .an{animation:up .5s ease-out both}@keyframes up{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<div id="calc">
+  <div class="cbar"><b>Kalkulator</b><span id="cdeg">DEG</span></div>
+  <div class="disp"><div id="hist"></div><div id="expr">0</div><div id="prev"></div></div>
+  <div id="keys"></div>
+</div>
+<div id="stat" hidden>
+<header>
+  <button class="back" id="lock" type="button">← Kalkulator</button>
+  <h1>Kalkulator Statdas</h1>
+  <p>Masukkan data, hasil langsung muncul beserta rumus dan langkah hitungnya. Cocok untuk mengecek tugas atau belajar cara menghitung manual.</p>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-t="data">Data tunggal</button>
+    <button role="tab" data-t="frekuensi">Tabel frekuensi</button>
+    <button role="tab" data-t="berkelompok">Data berkelompok</button>
+    <button role="tab" data-t="regresi">Korelasi &amp; regresi</button>
+    <button role="tab" data-t="normal">Distribusi normal</button>
+  </nav>
+</header>
+<main>
+<section id="data">
+  <div class="work">
+    <div>
+      <label for="d-in">Data</label>
+      <textarea id="d-in">78 85 62 90 85 70 88 75 85 92 68 80</textarea>
+      <p class="hint">Pisahkan dengan spasi, koma, atau baris baru. Desimal pakai titik (2.5, bukan 2,5).</p>
+      <label for="d-s">Jenis data</label>
+      <select id="d-s"><option value="s">Sampel (pembagi n − 1)</option><option value="p">Populasi (pembagi n)</option></select>
+    </div>
+    <div class="res"><div id="d-big"></div><div class="fig" id="d-fig"><svg></svg></div></div>
+  </div>
+  <div class="out"><h2>Langkah penyelesaian</h2><div id="d-steps"></div></div>
+</section>
+
+<section id="frekuensi" hidden>
+  <div class="work">
+    <div>
+      <label for="f-in">Data mentah</label>
+      <textarea id="f-in">67 72 85 90 58 76 81 69 74 88 93 61 77 84 70 66 79 95 73 82 68 75 87 59 71 80 91 64 78 86 73 69 83 76 62 89 74 81 97 70</textarea>
+      <p class="hint">Tabel disusun dengan aturan Sturges, lalu dihitung sebagai data berkelompok.</p>
+      <button class="btn" id="f-copy" type="button">Ambil data dari tab Data tunggal</button>
+      <label for="f-s">Jenis data</label>
+      <select id="f-s"><option value="s">Sampel (pembagi n − 1)</option><option value="p">Populasi (pembagi n)</option></select>
+    </div>
+    <div class="res"><div id="f-big"></div><div class="fig" id="f-fig"><svg></svg></div></div>
+  </div>
+  <div class="out"><h2>Tabel distribusi frekuensi</h2><div id="f-tab" class="scroll"></div></div>
+  <div class="out"><h2>Langkah penyelesaian</h2><div id="f-steps"></div></div>
+</section>
+
+<section id="berkelompok" hidden>
+  <div class="work">
+    <div>
+      <label for="g-in">Tabel (satu kelas per baris: batas bawah – batas atas, frekuensi)</label>
+      <textarea id="g-in">31-40 2
+41-50 5
+51-60 9
+61-70 14
+71-80 10
+81-90 7
+91-100 3</textarea>
+      <p class="hint">Contoh baris: <b>41-50 5</b> artinya kelas 41 sampai 50 dengan frekuensi 5.</p>
+      <label for="g-s">Jenis data</label>
+      <select id="g-s"><option value="s">Sampel (pembagi n − 1)</option><option value="p">Populasi (pembagi n)</option></select>
+    </div>
+    <div class="res"><div id="g-big"></div><div class="fig" id="g-fig"><svg></svg></div></div>
+  </div>
+  <div class="out"><h2>Tabel kerja</h2><div id="g-tab" class="scroll"></div></div>
+  <div class="out"><h2>Langkah penyelesaian</h2><div id="g-steps"></div></div>
+</section>
+
+<section id="regresi" hidden>
+  <div class="work">
+    <div>
+      <label for="r-x">Variabel X</label>
+      <textarea id="r-x" style="min-height:80px">2 3 4 5 6 7 8</textarea>
+      <label for="r-y">Variabel Y</label>
+      <textarea id="r-y" style="min-height:80px">60 65 70 72 80 83 88</textarea>
+      <label for="r-p">Prediksi Y untuk X =</label>
+      <input id="r-p" inputmode="decimal" value="9">
+      <p class="hint">Jumlah data X dan Y harus sama dan berpasangan sesuai urutan.</p>
+    </div>
+    <div class="res"><div id="r-big"></div><div class="fig" id="r-fig"><svg></svg></div></div>
+  </div>
+  <div class="out"><h2>Tabel kerja</h2><div id="r-tab" class="scroll"></div></div>
+  <div class="out"><h2>Langkah penyelesaian</h2><div id="r-steps"></div></div>
+</section>
+
+<section id="normal" hidden>
+  <div class="work">
+    <div>
+      <div class="row2">
+        <div><label for="n-mu">Rata-rata (μ)</label><input id="n-mu" inputmode="decimal" value="70"></div>
+        <div><label for="n-sd">Simpangan baku (σ)</label><input id="n-sd" inputmode="decimal" value="10"></div>
+      </div>
+      <label for="n-mode">Peluang yang dicari</label>
+      <select id="n-mode"><option value="lt">P(X &lt; a)</option><option value="gt">P(X &gt; a)</option><option value="bt">P(a &lt; X &lt; b)</option></select>
+      <div class="row2">
+        <div><label for="n-a">a</label><input id="n-a" inputmode="decimal" value="85"></div>
+        <div><label for="n-b">b</label><input id="n-b" inputmode="decimal" value="90"></div>
+      </div>
+      <p class="hint">Nilai Φ(z) dihitung langsung (bukan dibaca dari tabel), jadi bisa beda sedikit di digit ke-4 dibanding tabel Z.</p>
+    </div>
+    <div class="res"><div id="n-big"></div><div class="fig" id="n-fig"><svg></svg></div></div>
+  </div>
+  <div class="out"><h2>Langkah penyelesaian</h2><div id="n-steps"></div></div>
+</section>
+<p class="note">Isi awal setiap tab adalah contoh. Ganti dengan datamu; isian tersimpan di browser ini.</p>
+</main>
+</div>
+<script defer src="js/kalkulator-statdas.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js" integrity="sha384-KFhJsitVMr6StsPEDVScB10yQrD5eLlCHdHfI/vSwuEOmxi09La07JzrX1MAGKqG" crossorigin="anonymous"></script>
+</body>
+</html>

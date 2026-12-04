@@ -1456,6 +1456,9 @@
                   mhsList.forEach((n) => { if ((state.iuranMahasiswa[n] || 0) >= target) lunas++; });
                   summaryEl.outerHTML = renderSummary(state, mhsList.length, lunas);
                 }
+                if (window.KAS && typeof window.KAS._syncHero === "function") {
+                  window.KAS._syncHero();
+                }
               });
             });
           };
@@ -1508,6 +1511,309 @@
     };
   }
 
+  // ================= PANGGUNG LAYAR PENUH KAS (V3 DESIGN + APPWRITE TWO-WAY SYNC) =================
+  const kasShell = document.createElement("section");
+  kasShell.className = "kas-shell";
+  kasShell.setAttribute("aria-label", "Kas kelas");
+  kasShell.dataset.intro = "done";
+
+  const kasAirWrap = document.createElement("div");
+  kasAirWrap.className = "kas-air";
+  kasAirWrap.setAttribute("aria-hidden", "true");
+  const kasAirFill = document.createElement("i");
+  kasAirWrap.appendChild(kasAirFill);
+
+  const kasHead = document.createElement("div");
+  kasHead.className = "kas-head";
+  const kasHeadLeft = document.createElement("div");
+  const kasTitleH2 = document.createElement("h2");
+  kasTitleH2.className = "ks-title";
+  kasTitleH2.textContent = "Kas";
+  const kasCrumbOl = document.createElement("ol");
+  kasCrumbOl.className = "ks-crumb";
+  kasCrumbOl.id = "kas-stage-crumb";
+  kasHeadLeft.appendChild(kasTitleH2);
+  kasHeadLeft.appendChild(kasCrumbOl);
+
+  const kasHeadActs = document.createElement("div");
+  kasHeadActs.className = "kas-head-actions";
+  const kasBackBtn = document.createElement("button");
+  kasBackBtn.className = "kas-nav-btn";
+  kasBackBtn.id = "kas-stage-back";
+  kasBackBtn.type = "button";
+  const kasBackSpan = document.createElement("span");
+  kasBackSpan.textContent = "Kembali";
+  const kasBackKbd = document.createElement("kbd");
+  kasBackKbd.textContent = "Esc";
+  kasBackBtn.appendChild(kasBackSpan);
+  kasBackBtn.appendChild(kasBackKbd);
+  kasHeadActs.appendChild(kasBackBtn);
+
+  kasHead.appendChild(kasHeadLeft);
+  kasHead.appendChild(kasHeadActs);
+
+  const kasStageEl = document.createElement("div");
+  kasStageEl.className = "kas-stage";
+  kasStageEl.id = "kas-stage";
+  kasStageEl.tabIndex = 0;
+  kasStageEl.setAttribute("aria-label", "Isi halaman kas");
+
+  const kasHeroSec = document.createElement("section");
+  kasHeroSec.className = "kas-hero";
+  kasHeroSec.setAttribute("aria-label", "Ringkasan saldo kas");
+  const kickerP = document.createElement("p");
+  kickerP.className = "kas-kicker";
+  const kickerSp = document.createElement("span");
+  kickerSp.textContent = "Saldo kas saat ini";
+  kickerP.appendChild(kickerSp);
+
+  const heroSaldoB = document.createElement("b");
+  heroSaldoB.className = "kas-saldo";
+  heroSaldoB.id = "kas-hero-saldo";
+  heroSaldoB.textContent = "Rp 0";
+
+  const heroPctP = document.createElement("p");
+  heroPctP.className = "kas-pct";
+  heroPctP.id = "kas-hero-pct";
+  heroPctP.textContent = "Memuat ringkasan kas...";
+
+  const heroRow = document.createElement("div");
+  heroRow.className = "kas-row";
+
+  function makeHeroSum(cls, tagTxt, id, initTxt) {
+    const p = document.createElement("p");
+    p.className = `kas-sum ${cls}`;
+    const tag = document.createElement("span");
+    tag.className = "kas-tag";
+    const sp = document.createElement("span");
+    sp.textContent = tagTxt;
+    tag.appendChild(sp);
+    const val = document.createElement("b");
+    val.id = id;
+    val.textContent = initTxt;
+    p.appendChild(tag);
+    p.appendChild(val);
+    return { p, val };
+  }
+  const heroIn = makeHeroSum("in", "Pemasukan", "kas-hero-in", "+Rp 0");
+  const heroOut = makeHeroSum("out", "Pengeluaran", "kas-hero-out", "\u2212Rp 0");
+  const heroRate = makeHeroSum("rate", "Kepatuhan Iuran", "kas-hero-rate", "0%");
+  heroRow.appendChild(heroIn.p);
+  heroRow.appendChild(heroOut.p);
+  heroRow.appendChild(heroRate.p);
+
+  const heroMoreBtn = document.createElement("button");
+  heroMoreBtn.className = "kas-more";
+  heroMoreBtn.id = "kas-hero-more";
+  heroMoreBtn.type = "button";
+  heroMoreBtn.textContent = "Gulir untuk rincian & transaksi";
+
+  kasHeroSec.appendChild(kickerP);
+  kasHeroSec.appendChild(heroSaldoB);
+  kasHeroSec.appendChild(heroPctP);
+  kasHeroSec.appendChild(heroRow);
+  kasHeroSec.appendChild(heroMoreBtn);
+
+  const kasWorkspaceEl = document.createElement("div");
+  kasWorkspaceEl.className = "kas-workspace";
+  kasWorkspaceEl.id = "kas-workspace";
+
+  kasStageEl.appendChild(kasHeroSec);
+  kasStageEl.appendChild(kasWorkspaceEl);
+
+  kasShell.appendChild(kasAirWrap);
+  kasShell.appendChild(kasHead);
+  kasShell.appendChild(kasStageEl);
+  document.body.appendChild(kasShell);
+
+  const REDUCE_MOTION = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const setUrlSafe = (url) => { try { history.replaceState(null, "", url); } catch {} };
+  let stageSubtab = "mutasi";
+  let stageIntroId = 0;
+  let stageSummary = { saldo: 0, totalMasuk: 0, totalKeluar: 0, persenLunas: 0, pctTarget: 0 };
+
+  function setStageLeft() {
+    const g = window.SDT && window.SDT.slabGeometry ? window.SDT.slabGeometry() : null;
+    const desk = innerWidth > 760 && g;
+    kasShell.style.setProperty("--kas-left", (desk ? Math.max(g.edgeAt(innerHeight * 0.35), 0) + 22 : 0) + "px");
+    kasAirWrap.style.clipPath = desk ? `polygon(${g.edgeAt(0)}px 0, 100% 0, 100% 100%, ${g.edgeAt(innerHeight)}px 100%)` : "";
+  }
+
+  function setStageAir(ratio, instant) {
+    kasAirFill.style.transition = instant ? "none" : "";
+    kasAirFill.style.transform = `translateY(${(1 - Math.max(0, Math.min(1, ratio))) * 100}%)`;
+    if (instant) kasAirFill.getBoundingClientRect();
+  }
+
+  function countUpNum(el, getVal, formatter, dur, delay, id) {
+    return new Promise((done) => {
+      let t0 = 0;
+      const step = (now) => {
+        if (id !== stageIntroId) return done(false);
+        t0 = t0 || now;
+        const p = Math.min(1, (now - t0) / dur);
+        el.textContent = formatter(getVal() * (1 - (1 - p) ** 3));
+        if (p < 1) requestAnimationFrame(step);
+        else done(true);
+      };
+      setTimeout(() => requestAnimationFrame(step), delay);
+    });
+  }
+
+  function getStageData() {
+    const D = window.DATA || {};
+    return {
+      kas: D.kas ? { data: D.kas, error: null } : { data: null, error: "Berkas data/kas.js tidak terbaca." },
+      anggota: D.anggota ? { data: D.anggota, error: null } : { data: null, error: null }
+    };
+  }
+
+  function updateStageHero(isIntroRunning = false) {
+    const d = getStageData();
+    const mhsList = (d.anggota && d.anggota.data && d.anggota.data.mahasiswa) || [];
+    const st = getState(d.kas, d.anggota);
+    const active = activeTransaksi(st);
+    const totalMasuk = active.filter((t) => t.jenis === "masuk").reduce((acc, t) => acc + Number(t.nominal || 0), 0);
+    const totalKeluar = active.filter((t) => t.jenis === "keluar").reduce((acc, t) => acc + Number(t.nominal || 0), 0);
+    const saldo = totalMasuk - totalKeluar;
+    const targetBln = st.targetBulan || 3;
+    const nomBln = st.nominalBulanan || 15000;
+    let totalLunas = 0;
+    mhsList.forEach((n) => { if ((st.iuranMahasiswa[n] || 0) >= targetBln) totalLunas++; });
+    const persenLunas = mhsList.length ? Math.round((totalLunas / mhsList.length) * 100) : 100;
+    const targetRp = Math.max(1, (mhsList.length || 24) * targetBln * nomBln);
+    const pctTarget = Math.min(100, Math.max(0, Math.round((Math.max(0, saldo) / targetRp) * 100)));
+
+    stageSummary = { saldo, totalMasuk, totalKeluar, persenLunas, pctTarget, totalLunas, totalMhs: mhsList.length, targetRp, nomBln };
+
+    // Jejak judul
+    const auth = window.SDT && window.SDT.auth;
+    const canManage = Boolean(auth && (auth.hasRole("admin") || (auth.canManageCash && auth.canManageCash())));
+    kasCrumbOl.replaceChildren();
+    const crumbs = ["Kas kelas", `${rupiah(nomBln)}/bln`];
+    crumbs.forEach((txt) => {
+      const li = document.createElement("li");
+      li.textContent = txt;
+      kasCrumbOl.appendChild(li);
+    });
+    if (canManage) {
+      const liRole = document.createElement("li");
+      liRole.className = "kas-crumb-role";
+      liRole.textContent = auth.hasRole("admin") ? "Mode Admin" : "Mode Bendahara";
+      kasCrumbOl.appendChild(liRole);
+    }
+
+    heroPctP.textContent = `${pctTarget}% dari target ${rupiah(targetRp)} · ${totalLunas}/${mhsList.length || 24} mahasiswa lunas`;
+    setStageAir(pctTarget / 100, false);
+
+    if (!isIntroRunning && kasShell.dataset.intro === "done") {
+      heroSaldoB.textContent = rupiah(saldo);
+      heroIn.val.textContent = "+" + rupiah(totalMasuk);
+      heroOut.val.textContent = "\u2212" + rupiah(totalKeluar);
+      heroRate.val.textContent = `${persenLunas}%`;
+    }
+  }
+
+  async function runStageIntro() {
+    const id = ++stageIntroId;
+    if (REDUCE_MOTION()) {
+      kasShell.dataset.intro = "done";
+      updateStageHero(false);
+      return;
+    }
+    kasShell.dataset.intro = "saldo";
+    heroSaldoB.textContent = rupiah(0);
+    heroIn.val.textContent = "+" + rupiah(0);
+    heroOut.val.textContent = "\u2212" + rupiah(0);
+    heroRate.val.textContent = "0%";
+    const okSaldo = await countUpNum(heroSaldoB, () => stageSummary.saldo, (v) => rupiah(Math.round(v)), 820, 180, id);
+    if (!okSaldo) return;
+    kasShell.dataset.intro = "row";
+    const done = await Promise.all([
+      countUpNum(heroIn.val, () => stageSummary.totalMasuk, (v) => "+" + rupiah(Math.round(v)), 520, 0, id),
+      countUpNum(heroOut.val, () => stageSummary.totalKeluar, (v) => "\u2212" + rupiah(Math.round(v)), 520, 0, id),
+      countUpNum(heroRate.val, () => stageSummary.persenLunas, (v) => `${Math.round(v)}%`, 520, 0, id)
+    ]);
+    if (done.every(Boolean)) kasShell.dataset.intro = "done";
+  }
+
+  function renderStageWorkspace(sub = stageSubtab) {
+    stageSubtab = ["mutasi", "iuran", "rekening", "laporan"].includes(sub) ? sub : "mutasi";
+    const d = getStageData();
+    const view = panelKas(d, stageSubtab, (nextTab) => {
+      renderStageWorkspace(nextTab);
+      kasWorkspaceEl.querySelector(`[data-subtab="${nextTab}"]`)?.focus({ preventScroll: true });
+    });
+    kasWorkspaceEl.innerHTML = view.html;
+    if (view.after) view.after(kasWorkspaceEl);
+    updateStageHero(kasShell.dataset.intro !== "done");
+  }
+
+  function isStageOpen() {
+    return document.body.classList.contains("kas-open");
+  }
+
+  function openStage(sub = "mutasi", scrollToDetail = false) {
+    stageSubtab = ["mutasi", "iuran", "rekening", "laporan"].includes(sub) ? sub : "mutasi";
+    document.body.classList.add("kas-open");
+    document.querySelector("main")?.setAttribute("inert", "");
+    setStageLeft();
+    kasStageEl.scrollTop = 0;
+    setStageAir(0, true);
+    kasShell.dataset.intro = "saldo";
+    renderStageWorkspace(stageSubtab);
+    runStageIntro();
+    const targetHash = stageSubtab === "mutasi" ? "#kas" : `#kas/${stageSubtab}`;
+    if (location.hash !== targetHash) setUrlSafe(targetHash);
+    if (scrollToDetail) {
+      setTimeout(() => kasWorkspaceEl.scrollIntoView({ behavior: REDUCE_MOTION() ? "auto" : "smooth", block: "start" }), 120);
+    } else {
+      setTimeout(() => kasBackBtn.focus({ preventScroll: true }), 80);
+    }
+  }
+
+  function closeStage() {
+    if (!isStageOpen()) return;
+    document.body.classList.remove("kas-open");
+    document.querySelector("main")?.removeAttribute("inert");
+    stageIntroId++;
+    kasShell.dataset.intro = "done";
+    setUrlSafe(location.pathname + location.search);
+    document.querySelector('.item[href="#kas"]')?.focus({ preventScroll: true });
+  }
+
+  const closeStageSwept = () => {
+    if (window.SDT && window.SDT.sapu) window.SDT.sapu(closeStage);
+    else closeStage();
+  };
+
+  kasBackBtn.addEventListener("click", closeStageSwept);
+  heroMoreBtn.addEventListener("click", () => {
+    kasWorkspaceEl.scrollIntoView({ behavior: REDUCE_MOTION() ? "auto" : "smooth", block: "start" });
+  });
+  addEventListener("resize", () => { if (isStageOpen()) setStageLeft(); });
+
+  // Segarkan kontrol RBAC otomatis saat user login/logout lewat tombol Masuk di kanan atas
+  if (window.SDT && window.SDT.auth && window.SDT.auth.onAuthChange) {
+    window.SDT.auth.onAuthChange(() => {
+      if (isStageOpen()) renderStageWorkspace(stageSubtab);
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (!isStageOpen() || document.body.classList.contains("open")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeStageSwept();
+      return;
+    }
+    if (["ArrowUp", "ArrowDown", "w", "W", "s", "S", "m", "M"].includes(e.key) && !e.target.closest("input, textarea, select")) {
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
   window.SDT = window.SDT || {};
   window.SDT.panelKas = panelKas;
+  window.KAS = { open: openStage, close: closeStage, isOpen: isStageOpen, _syncHero: () => updateStageHero(false) };
 })();

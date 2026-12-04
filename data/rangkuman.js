@@ -1,11 +1,13 @@
-// Rangkuman materi per mata kuliah per minggu.
+// Rangkuman materi per mata kuliah: satu untuk UTS, satu untuk UAS.
 // semester.mulai : Senin minggu pertama kuliah
 // semester.minggu: jumlah minggu satu semester (termasuk UTS dan UAS)
-// semester.uts / semester.uas: minggu ke berapa ujian berlangsung (tidak punya rangkuman)
+// semester.uts / semester.uas: minggu ke berapa ujian berlangsung
+// ujian.uts      : satu rangkuman materi minggu 1 sampai sebelum UTS (bulan pucat / wujud awal)
+// ujian.uas      : satu rangkuman materi setelah UTS sampai sebelum UAS (bulan merah / wujud bangkit)
 // simbol         : gambar di kartu tarot: kurva, kurung, integral, alir, jaringan, buku, lima, tunas
 // julukan        : tulisan kecil di bawah gambar kartu (boleh dikosongkan)
-// jenis              : "teori" atau "praktikum"
-// grup               : sama untuk pasangan teori-praktikum; satu kartu, lalu pilih kiri (Teori) / kanan (Praktikum)
+// jenis          : "teori" atau "praktikum"
+// grup           : sama untuk pasangan teori-praktikum; satu kartu, lalu pilih kiri (Teori) / kanan (Praktikum)
 //
 // Cara menulis isi (mirip Notion), di dalam tanda ` ... `:
 //   ## Judul bagian        ### Subjudul
@@ -21,9 +23,9 @@ window.DATA.rangkuman = {
   matkul: [
     {
       id: "statistika-dasar", julukan: "Sang Penafsir", grup: "statistika", simbol: "kurva", nama: "Statistika Dasar", jenis: "teori", dosen: "Ronny Susetyoko",
-      minggu: {
-        "1": {
-          judul: "Pengantar statistika dan jenis data", penulis: "Contoh", status: "contoh",
+      ujian: {
+        uts: {
+          judul: "Pengantar, pemusatan, dan penyebaran data", penulis: "Contoh", status: "contoh",
           isi: `
 ! Contoh isi. Ganti dengan rangkuman kelas.
 
@@ -45,38 +47,26 @@ Populasi adalah seluruh objek yang ingin diteliti. Sampel adalah bagian populasi
 + Kenapa skala penting?
   Skala menentukan ukuran dan uji statistik yang boleh dipakai. Rata-rata, misalnya, tidak bermakna untuk data nominal.
 
----
-- [x] Baca bab 1 buku pegangan
-- [ ] Kerjakan latihan skala pengukuran
-`
-        },
-        "2": {
-          judul: "Ukuran pemusatan", penulis: "Contoh", status: "contoh",
-          isi: `
-! Contoh isi. Ganti dengan rangkuman kelas.
-
-## Rata-rata, median, modus
+## Ukuran pemusatan
 - **Rata-rata** peka terhadap pencilan.
 - **Median** lebih tahan untuk data yang miring.
 - **Modus** satu-satunya ukuran pemusatan untuk data nominal.
-`
-        },
-        "3": {
-          judul: "Ukuran penyebaran", penulis: "Contoh", status: "contoh",
-          isi: `
-! Contoh isi. Ganti dengan rangkuman kelas.
 
-## Seberapa menyebar datanya?
+## Ukuran penyebaran
 - **Jangkauan** = nilai terbesar - nilai terkecil. Mudah, tapi hanya memakai dua nilai.
 - **Varians** dan **simpangan baku** mengukur jarak rata-rata data dari rata-ratanya.
+
+---
+- [x] Baca bab 1 buku pegangan
+- [ ] Kerjakan latihan skala pengukuran
 `
         }
       }
     },
     {
       id: "praktikum-statistika-dasar", julukan: "Sang Penafsir", grup: "statistika", simbol: "kurva", nama: "Praktikum Statistika Dasar", jenis: "praktikum", dosen: "Ronny Susetyoko",
-      minggu: {
-        "1": {
+      ujian: {
+        uts: {
           judul: "Mengenal lembar kerja dan data", penulis: "Contoh", status: "contoh",
           isi: `
 ! Contoh isi. Ganti dengan rangkuman kelas.
@@ -95,8 +85,8 @@ Populasi adalah seluruh objek yang ingin diteliti. Sampel adalah bagian populasi
     },
     {
       id: "pemrograman-1", julukan: "Sang Perakit", grup: "pemrograman", simbol: "kurung", nama: "Pemrograman 1", jenis: "teori", dosen: "Dian Septiani Santoso",
-      minggu: {
-        "1": {
+      ujian: {
+        uts: {
           judul: "Variabel, tipe data, dan masukan-keluaran", penulis: "Contoh", status: "contoh",
           isi: `
 ! Contoh isi. Ganti dengan rangkuman kelas.
@@ -110,11 +100,11 @@ Masukan dari pengguna dibaca sebagai teks. Ubah dulu tipenya sebelum dihitung, m
         }
       }
     },
-    { id: "praktikum-pemrograman-1", julukan: "Sang Perakit", grup: "pemrograman", simbol: "kurung", nama: "Praktikum Pemrograman 1", jenis: "praktikum", dosen: "Dian Septiani Santoso", minggu: {} },
+    { id: "praktikum-pemrograman-1", julukan: "Sang Perakit", grup: "pemrograman", simbol: "kurung", nama: "Praktikum Pemrograman 1", jenis: "praktikum", dosen: "Dian Septiani Santoso", ujian: {} },
     {
       id: "workshop-sistem-operasi", julukan: "Sang Penghubung", simbol: "jaringan", nama: "Workshop Sistem Operasi dan Jaringan", jenis: "praktikum", dosen: "Yesta Medya Mahardhika",
-      minggu: {
-        "9": {
+      ujian: {
+        uas: {
           judul: "Bash Shell Scripting 2: otomatisasi tugas dengan skrip", penulis: "Mohammad Aditya Arkoun",
           isi: `
 ! Rangkuman praktikum M9 (Bash Shell Scripting 2). Delapan skrip dibuat dan dijalankan: monitor sistem, ETL log, penjadwal tugas, backup, pemantau log, pembersihan otomatis, manajemen user, dan network scanner.
@@ -172,10 +162,10 @@ Lima kolom: menit, jam, tanggal, bulan, hari dalam minggu. Contoh \`0 2 * * *\` 
         }
       }
     },
-    { id: "matematika-1", julukan: "Sang Penghitung", simbol: "integral", nama: "Matematika 1", jenis: "teori", dosen: "Ira Prasetyaningrum", minggu: {} },
-    { id: "logika-algoritma", julukan: "Sang Perancang", simbol: "alir", nama: "Logika dan Algoritma", jenis: "teori", dosen: "Nana Ramadjianti", minggu: {} },
-    { id: "agama", julukan: "Sang Penuntun", simbol: "buku", nama: "Agama", jenis: "teori", dosen: "Imamul Arifin", minggu: {} },
-    { id: "pancasila", julukan: "Sang Pemersatu", simbol: "lima", nama: "Pancasila", jenis: "teori", dosen: "Moh. Zikky / Haryadi Amran Darwito", minggu: {} },
-    { id: "pengembangan-karakter", julukan: "Sang Penumbuh", simbol: "tunas", nama: "Pengembangan Karakter", jenis: "teori", dosen: "Isbat Uzzin Nadhori / Nalussa'ada", minggu: {} }
+    { id: "matematika-1", julukan: "Sang Penghitung", simbol: "integral", nama: "Matematika 1", jenis: "teori", dosen: "Ira Prasetyaningrum", ujian: {} },
+    { id: "logika-algoritma", julukan: "Sang Perancang", simbol: "alir", nama: "Logika dan Algoritma", jenis: "teori", dosen: "Nana Ramadjianti", ujian: {} },
+    { id: "agama", julukan: "Sang Penuntun", simbol: "buku", nama: "Agama", jenis: "teori", dosen: "Imamul Arifin", ujian: {} },
+    { id: "pancasila", julukan: "Sang Pemersatu", simbol: "lima", nama: "Pancasila", jenis: "teori", dosen: "Moh. Zikky / Haryadi Amran Darwito", ujian: {} },
+    { id: "pengembangan-karakter", julukan: "Sang Penumbuh", simbol: "tunas", nama: "Pengembangan Karakter", jenis: "teori", dosen: "Isbat Uzzin Nadhori / Nalussa'ada", ujian: {} }
   ]
 };
