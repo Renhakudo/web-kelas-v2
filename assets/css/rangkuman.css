@@ -2,24 +2,28 @@
 body.ks-open .menu, body.ks-open .command, body.ks-open .music, body.ks-open .clock { opacity: 0; pointer-events: none; }
 .menu, .command, .music, .clock { transition: opacity .3s var(--ease); }
 
-.ks { position: fixed; z-index: 6; inset: 0; display: none; color: var(--paper); }
+.ks { position: fixed; z-index: 6; inset: 3.25rem 0 0 0; display: none; color: var(--paper); }
 body.ks-open .ks { display: block; }
 
-/* Kepala: judul, jejak, tombol kembali (ruang kanan disesuaikan untuk 3 tombol top-actions) */
-.ks-head { position: absolute; z-index: 3; top: calc(clamp(1rem, 4vh, 2.5rem) + env(safe-area-inset-top, 0px)); left: var(--ks-left, 36vw); right: clamp(17rem, 23vw, 22rem); display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; pointer-events: none; }
+/* Kepala: berada tepat di bawah bar navigasi atas (desktop) atau tepi atas (ponsel) karena .top-actions disembunyikan saat menu terbuka */
+.ks-head { position: absolute; z-index: 3; top: 1rem; left: var(--ks-left, 36vw); right: clamp(1rem, 3vw, 2.5rem); display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .65rem 1rem; pointer-events: none; }
 .ks-head > * { pointer-events: auto; min-width: 0; }
-.ks-head > div { flex: 1 1 auto; }
-.ks-title { margin: 0; max-width: 100%; font: italic 900 clamp(1.6rem, 3.6vw, 3rem)/.95 var(--display); font-stretch: 112%; letter-spacing: -.02em; word-spacing: .08em; text-transform: uppercase; color: var(--red); text-shadow: -.05em .05em 0 var(--ink); overflow-wrap: normal; }
-.ks-crumb { display: flex; flex-wrap: wrap; gap: .35rem; margin: .6rem 0 0; padding: 0; list-style: none; font: 500 .72rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
-.ks-crumb li { padding: .15rem .55rem; background: rgba(4, 18, 96, .88); overflow-wrap: anywhere; }
-.ks-crumb li:last-child { background: var(--paper); color: var(--ink); }
-.ks-back { flex: none; display: inline-flex; align-items: center; gap: .5rem; padding: .5rem .85rem; border: 2px solid var(--paper); background: rgba(4, 18, 96, .4); color: var(--paper); cursor: pointer; font: italic 800 .95rem/1 var(--display); transform: skewX(-10deg); }
+.ks-head > div { flex: 1 1 14rem; }
+.ks-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; flex: none; }
+.ks-title { margin: 0; max-width: 100%; font: italic 900 clamp(1.5rem, 3.2vw, 2.7rem)/.95 var(--display); font-stretch: 112%; letter-spacing: -.02em; word-spacing: .08em; text-transform: uppercase; color: var(--red); text-shadow: -.05em .05em 0 var(--ink); overflow-wrap: normal; }
+.ks-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: .32rem; margin: .55rem 0 0; padding: 0; list-style: none; font: 500 .72rem/1.4 var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+.ks-crumb li { padding: .16rem .55rem; background: rgba(4, 18, 96, .88); overflow-wrap: anywhere; }
+.ks-crumb li:last-child { background: var(--paper); color: var(--ink); font-weight: 700; }
+.ks-crumb-btn { padding: 0; border: 0; background: none; color: var(--foam); cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .ks-crumb-btn:hover { color: var(--paper); } }
+.ks-back { flex: none; display: inline-flex; align-items: center; gap: .45rem; padding: .48rem .85rem; border: 2px solid var(--paper); background: rgba(4, 18, 96, .55); color: var(--paper); cursor: pointer; font: italic 800 .9rem/1 var(--display); transform: skewX(-10deg); }
+.ks-back.home-btn { border-color: var(--aqua); color: var(--aqua); }
 .ks-back > * { transform: skewX(10deg); }
 @media (hover: hover) and (pointer: fine) { .ks-back:hover { background: var(--paper); color: var(--ink); } }
 .ks-back kbd { border-color: currentColor; min-width: 1.5rem; height: 1.4rem; }
 
 .ks-stage { position: absolute; inset: 0; left: var(--ks-left, 36vw); overflow: hidden; }
-.ks-view { position: absolute; inset: max(clamp(7rem, 18vh, 9rem), var(--ks-top, 0px)) 0 0 0; /* --ks-top: bawah judul (rangkuman.js), judul panjang bisa 3 baris */ padding: .5rem clamp(1rem, 3vw, 2.5rem) 2.5rem 0; overflow-y: auto; }
+.ks-view { position: absolute; inset: max(clamp(5.2rem, 11vh, 6.4rem), var(--ks-top, 0px)) 0 0 0; /* --ks-top: bawah judul (rangkuman.js), judul panjang bisa 3 baris */ padding: .5rem clamp(1rem, 3vw, 2.5rem) 2.2rem 0; overflow-y: auto; }
 .ks-view.zoom-in { animation: ksZoomIn .55s var(--ease) both; }
 .ks-view.zoom-out { animation: ksZoomOut .3s var(--ease) both; pointer-events: none; }
 .ks-view.zoom-back-in { animation: ksBackIn .45s var(--ease) both; }
@@ -65,7 +69,7 @@ body.ks-open .ks { display: block; }
 .tc.split .tc-jh.top { transform: translate(-62%, -7%) rotate(-9deg); }
 .tc.split .tc-jh.bottom { transform: translate(62%, 7%) rotate(-9deg); }
 /* Nama kartu yang disorot, ditulis besar di bawah kipas */
-.tc-tip { position: absolute; left: 0; right: 0; bottom: 2.6rem; margin: 0; padding: 0 1rem; text-align: center; font: 500 .82rem/1.5 var(--mono); letter-spacing: .04em; overflow-wrap: anywhere; }
+.tc-tip { position: absolute; left: 0; right: 0; bottom: 1.5rem; margin: 0; padding: 0 1rem; text-align: center; font: 500 .82rem/1.5 var(--mono); letter-spacing: .04em; overflow-wrap: anywhere; }
 .tc-tip b { margin-right: .35rem; padding: .08rem .5rem; background: var(--red-strong); color: var(--paper); font: italic 800 .82rem/1.4 var(--display); letter-spacing: .02em; }
 .ks-view:has(.rk-choose) .tc-tip { position: static; margin-top: 1rem; padding: 0; text-align: left; }
 
@@ -158,7 +162,7 @@ body.ks-open .ks { display: block; }
 }
 
 /* ---------- Langkah 3: halaman bacaan bergaya Notion ---------- */
-.np-wrap { position: fixed; inset: 0; z-index: 9; display: flex; justify-content: center; background: #ffffff; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s var(--ease), visibility 0s .25s; }
+.np-wrap { position: fixed; inset: 0; z-index: 12; display: flex; justify-content: center; background: #ffffff; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s var(--ease), visibility 0s .25s; }
 .np-wrap.show { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
 .np { --np-text: #37352f; --np-muted: #6b6a66; --np-line: #e9e9e7; --np-hover: rgba(55, 53, 47, .06);
   position: relative; width: 100%; height: 100%; overflow-y: auto; overscroll-behavior: contain; background: #ffffff; color: var(--np-text); font-family: var(--sans); transform: translateY(18px); transition: transform .3s var(--ease); }
@@ -246,19 +250,17 @@ body.ks-open .ks { display: block; }
 .tc-hand.swipe.picking .tc:not(.picked):not(.split) { transform: translateY(40vh); }
 .ks-view:has(.tc-hand.swipe) .tc-tip { position: static; margin-top: .5rem; padding-bottom: 3rem; }
 
-@media (max-width: 900px) {
-  .ks-head { left: 1rem; right: 1rem; top: calc(3.6rem + env(safe-area-inset-top, 0px)); }
-  .ks-view { top: max(10rem, var(--ks-top, 0px)); }
-}
 @media (max-width: 760px) {
-  .ks-head { left: 1rem; right: 1rem; top: calc(3.6rem + env(safe-area-inset-top, 0px)); }
+  .ks { inset: 0; }
+  .ks-head { left: .9rem; right: .9rem; top: calc(.85rem + env(safe-area-inset-top, 0px)); gap: .45rem .65rem; }
+  .ks-back { padding: .38rem .72rem; font-size: .82rem; }
   .ks-stage { left: 0; }
-  .ks-view { top: max(10rem, var(--ks-top, 0px)); padding: .5rem 1rem 2.5rem; }
+  .ks-view { top: max(5.2rem, var(--ks-top, 0px)); padding: .5rem .9rem calc(5.8rem + env(safe-area-inset-bottom, 0px)); }
   .np-path li:nth-last-child(n+3) { display: none; }
   .np-btn kbd { display: none; }
   .np-full span, .np-calc-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .np-path li:nth-last-child(2)::before { display: none; }
-  .tc-hand.swipe { margin: 0 -1rem; --cw: min(60vw, 34vh); }
+  .tc-hand.swipe { margin: 0 -.9rem; --cw: min(56vw, 32vh); padding-bottom: 1.5rem; }
   .tc-hand.swipe .tc.picked, .tc-hand.swipe .tc.split { transform: scale(1.06); }
   .tc-hand.swipe .tc.split .tc-jh.top { transform: translate(-22%, -9%) rotate(-9deg); }
   .tc-hand.swipe .tc.split .tc-jh.bottom { transform: translate(22%, 9%) rotate(-9deg); }

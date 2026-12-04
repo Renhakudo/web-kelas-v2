@@ -12,7 +12,7 @@ body.kas-open .ghost { opacity: 0; }
   --out: #ff8fa0;
   position: fixed;
   z-index: 6;
-  inset: 0;
+  inset: 3.25rem 0 0 0;
   display: none;
   flex-direction: column;
   color: var(--paper);
@@ -32,7 +32,7 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   box-shadow: 0 -10px 30px rgba(84, 237, 234, .22);
 }
 
-/* Kepala panggung Kas */
+/* Kepala panggung Kas: dimulai rapi di bawah bar navigasi atas (desktop) atau tepi atas layar (ponsel) */
 .kas-head {
   position: relative;
   z-index: 2;
@@ -40,8 +40,9 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
+  justify-content: space-between;
   gap: .65rem 1.25rem;
-  padding: calc(clamp(.9rem, 3.2vh, 2rem) + env(safe-area-inset-top, 0px)) clamp(15rem, 22vw, 22rem) .5rem var(--kas-left);
+  padding: 1.05rem clamp(1rem, 3.5vw, 3.5rem) .55rem var(--kas-left);
 }
 .kas-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .25rem; }
 .kas-nav-btn {
@@ -72,7 +73,7 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 clamp(1rem, 4vw, 4rem) 5rem var(--kas-left);
+  padding: 0 clamp(1rem, 4vw, 4rem) 2.8rem var(--kas-left);
   scrollbar-width: thin;
   scrollbar-color: rgba(143, 240, 255, .5) transparent;
 }
@@ -149,17 +150,15 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   scroll-margin-top: 1rem;
 }
 
-@media (max-width: 900px) {
-  .kas-head { padding: calc(3.6rem + env(safe-area-inset-top, 0px)) 1rem .4rem 1rem; }
-  .kas-stage { padding: 0 1rem 5rem 1rem; }
-}
 @media (max-width: 760px) {
-  .kas-head { padding: calc(3.5rem + env(safe-area-inset-top, 0px)) .9rem .4rem; justify-content: space-between; align-items: center; gap: .45rem .6rem; }
+  .kas-shell { inset: 0; }
+  .kas-head { padding: calc(.85rem + env(safe-area-inset-top, 0px)) .9rem .45rem; justify-content: space-between; align-items: center; gap: .45rem .6rem; }
   .kas-nav-btn { padding: .38rem .7rem; font-size: .82rem; }
   .kas-nav-btn kbd { display: none; }
-  .kas-stage { padding: 0 .85rem 5rem; }
-  .kas-hero { padding-bottom: 4.2rem; }
-  .kas-workspace { padding: 1rem .85rem 1.4rem; }
+  .kas-stage { padding: 0 .85rem calc(6.2rem + env(safe-area-inset-bottom, 0px)); }
+  .kas-hero { min-height: auto; padding: 1.2rem 0 2.5rem; }
+  .kas-more { position: static; translate: none; margin-top: 1.5rem; align-self: center; }
+  .kas-workspace { padding: .95rem .8rem 1.3rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   body.kas-open .kas-shell { animation: none; }
@@ -446,6 +445,7 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   border-left: 5px solid transparent;
   animation: rise .3s var(--ease) both;
   animation-delay: calc(var(--i, 0) * 35ms);
+  contain: layout style;
   transition: transform .15s var(--ease), border-color .15s;
 }
 
@@ -955,5 +955,8 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   }
   .kas-btn-wa {
     width: 100%;
+  }
+  .kas-toast {
+    bottom: calc(4.8rem + env(safe-area-inset-bottom, 0px));
   }
 }

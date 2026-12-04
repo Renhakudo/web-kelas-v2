@@ -39,8 +39,101 @@ MENU.forEach((m, i) => {
   const li = document.createElement("li");
   li.style.setProperty("--i", i);
   // Tautan biasa: bisa dibuka di tab baru atau disalin; klik biasa membuka panel di tempat
-  li.innerHTML = `<a class="item" href="#${m.key}" aria-haspopup="dialog" data-i="${i}" style="--r:${m.r}deg;--x:${m.x}vw"><span class="txt">${esc(m.label)}</span></a>`;
+  li.innerHTML = `<a class="item" href="#${m.key}" aria-haspopup="dialog" data-i="${i}" style="--r:${m.r}deg;--x:${m.x}vw"><span class="txt">${esc(m.label)}</span><span class="item-desc">${esc(m.desc)}</span><span class="item-arrow" aria-hidden="true">&rarr;</span></a>`;
   menuEl.appendChild(li);
+});
+
+// ---------- Navigasi Cepat Global (Quick-Nav Bar: Atas di Desktop, Bawah di Ponsel) ----------
+const quickNav = document.createElement("nav");
+quickNav.className = "quick-nav";
+quickNav.id = "quick-nav";
+quickNav.setAttribute("aria-label", "Navigasi cepat antar menu");
+
+const qnLinks = document.createElement("div");
+qnLinks.className = "qn-links";
+const qnUtils = document.createElement("div");
+qnUtils.className = "qn-utils";
+
+function makeQnBtn(key, label, cls = "", parent = qnLinks) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = cls ? `qn-btn ${cls}` : "qn-btn";
+  btn.setAttribute("data-qnav", key);
+  const sp = document.createElement("span");
+  sp.textContent = label;
+  btn.appendChild(sp);
+  parent.appendChild(btn);
+  return btn;
+}
+makeQnBtn("home", "\u2190 Beranda", "home");
+MENU.forEach((m) => makeQnBtn(m.key, m.label));
+const qnAuthBtn = makeQnBtn("akun", "Masuk", "util qn-auth", qnUtils);
+makeQnBtn("pengaturan", "\u2699 Setelan", "util", qnUtils);
+quickNav.appendChild(qnLinks);
+quickNav.appendChild(qnUtils);
+document.body.appendChild(quickNav);
+
+let activePanelKey = null;
+function syncQuickNav(key) {
+  const rawKey = key !== undefined
+    ? key
+    : (document.body.classList.contains("open") && activePanelKey)
+      || (window.KS && window.KS.isOpen() && "rangkuman")
+      || (window.KAS && window.KAS.isOpen() && "kas")
+      || null;
+  const currentKey = (rawKey === MASUK.key || rawKey === PROFIL.key) ? "akun" : rawKey;
+  quickNav.querySelectorAll(".qn-btn").forEach((b) => {
+    const active = b.getAttribute("data-qnav") === currentKey;
+    if (active) {
+      b.setAttribute("aria-current", "page");
+      try { b.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" }); } catch {}
+    } else {
+      b.removeAttribute("aria-current");
+    }
+  });
+}
+window.SDT.syncQuickNav = syncQuickNav;
+
+quickNav.addEventListener("click", (e) => {
+  const btn = e.target.closest(".qn-btn");
+  if (!btn) return;
+  const target = btn.getAttribute("data-qnav");
+  if (target === "home") {
+    closePanel();
+    if (window.KS && window.KS.close) window.KS.close();
+    if (window.KAS && window.KAS.close) window.KAS.close();
+    syncQuickNav(null);
+    return;
+  }
+  if (target === "akun") {
+    if (document.body.classList.contains("open") && (activePanelKey === MASUK.key || activePanelKey === PROFIL.key)) {
+      closePanel();
+      return;
+    }
+    const isLog = window.SDT.auth && window.SDT.auth.state && window.SDT.auth.state.isLoggedIn;
+    openPanel(isLog ? PROFIL.key : MASUK.key, btn);
+    return;
+  }
+  if (target === "pengaturan") {
+    if (document.body.classList.contains("open") && activePanelKey === PENGATURAN.key) {
+      closePanel();
+      return;
+    }
+    openPanel(PENGATURAN.key, btn);
+    return;
+  }
+  const idx = MENU.findIndex((m) => m.key === target);
+  if (idx >= 0) select(idx, false);
+  if (target === "rangkuman" || target === "kas") {
+    closePanel();
+    if (target === "rangkuman" && window.KAS && window.KAS.close) window.KAS.close();
+    if (target === "kas" && window.KS && window.KS.close) window.KS.close();
+    openPanel(target);
+  } else {
+    if (window.KS && window.KS.close) window.KS.close();
+    if (window.KAS && window.KAS.close) window.KAS.close();
+    openPanel(target);
+  }
 });
 const items = [...menuEl.querySelectorAll(".item")];
 let current = 0;
@@ -116,30 +209,36 @@ function openPanel(key, opener) {
     closePanel();
     if (window.KAS && window.KAS.close) window.KAS.close();
     window.KS.open("");
+    syncQuickNav("rangkuman");
     return;
   }
   if (key === "kas" && window.KAS && window.KAS.open) {
     closePanel();
     if (window.KS && window.KS.close) window.KS.close();
     window.KAS.open("mutasi");
+    syncQuickNav("kas");
     return;
   }
+  activePanelKey = key;
   lastOpener = opener || items[MENU.findIndex((m) => m.key === key)];
   show(key);
   document.body.classList.add("open");
   menuEl.setAttribute("inert", "");
   // Pengaturan/Kredit/Masuk/Profil bisa dibuka di atas Rangkuman atau Kas tanpa menimpa hash panggung
   if (location.hash !== "#" + key && !subViewOpen()) setUrl("#" + key);
+  syncQuickNav(key);
   setTimeout(() => (body.querySelector(".tab[aria-selected='true'], .search, .switch") || $("#close")).focus(), 60);
 }
 
 function closePanel() {
   if (!document.body.classList.contains("open")) return;
   document.body.classList.remove("open");
+  activePanelKey = null;
   if (!subViewOpen()) {
     menuEl.removeAttribute("inert");
     setUrl(location.pathname + location.search);
   }
+  syncQuickNav();
   if (lastOpener && !subViewOpen()) lastOpener.focus({ preventScroll: true });
 }
 
@@ -260,20 +359,46 @@ if (authBtn) {
   });
 }
 
-// Reaktif: perbarui tombol auth di pojok kanan atas saat status login berubah
+// Reaktif: perbarui tombol auth di Beranda (.top-actions) & bar navigasi global (#quick-nav) saat status login berubah
 if (window.SDT && window.SDT.auth && window.SDT.auth.onAuthChange) {
   window.SDT.auth.onAuthChange((st) => {
-    if (!authBtn) return;
-    const labelSpan = authBtn.querySelector("span");
-    if (!labelSpan) return;
-    if (st.isLoggedIn && st.profile) {
-      authBtn.classList.add("logged-in");
-      const shortName = (st.profile.nama_lengkap || "User").split(" ")[0];
-      const roleCls = st.role === "admin" ? "admin" : "";
-      labelSpan.innerHTML = `&#128100; ${esc(shortName)}<span class="role-pill ${roleCls}">${esc(st.role.toUpperCase())}</span>`;
-    } else {
-      authBtn.classList.remove("logged-in");
-      labelSpan.innerHTML = "Masuk";
+    const loggedIn = Boolean(st.isLoggedIn && st.profile);
+    const shortName = loggedIn ? (st.profile.nama_lengkap || "User").split(" ")[0] : "";
+    const roleText = loggedIn ? String(st.role || "user").toUpperCase() : "";
+    const roleCls = st.role === "admin" ? "admin" : "";
+
+    if (authBtn) {
+      const labelSpan = authBtn.querySelector("span");
+      if (labelSpan) {
+        authBtn.classList.toggle("logged-in", loggedIn);
+        labelSpan.replaceChildren();
+        if (loggedIn) {
+          labelSpan.appendChild(document.createTextNode(`\uD83D\uDC64 ${shortName}`));
+          const pill = document.createElement("span");
+          pill.className = roleCls ? `role-pill ${roleCls}` : "role-pill";
+          pill.textContent = roleText;
+          labelSpan.appendChild(pill);
+        } else {
+          labelSpan.textContent = "Masuk";
+        }
+      }
+    }
+
+    if (qnAuthBtn) {
+      const qSpan = qnAuthBtn.querySelector("span");
+      if (qSpan) {
+        qnAuthBtn.classList.toggle("logged-in", loggedIn);
+        qSpan.replaceChildren();
+        if (loggedIn) {
+          qSpan.appendChild(document.createTextNode(`\uD83D\uDC64 ${shortName}`));
+          const pill = document.createElement("span");
+          pill.className = roleCls ? `qn-role ${roleCls}` : "qn-role";
+          pill.textContent = roleText;
+          qSpan.appendChild(pill);
+        } else {
+          qSpan.textContent = "Masuk";
+        }
+      }
     }
   });
 }

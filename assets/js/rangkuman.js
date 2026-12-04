@@ -80,7 +80,10 @@ root.setAttribute("aria-label", "Rangkuman materi");
 root.innerHTML = `
   <div class="ks-head">
     <div><h2 class="ks-title" id="ks-title">Rangkuman</h2><ol class="ks-crumb" id="ks-crumb"></ol></div>
-    <button class="ks-back" id="ks-back" type="button"><span>Kembali</span><kbd>Esc</kbd></button>
+    <div class="ks-head-actions">
+      <button class="ks-back" id="ks-back" type="button"><span>&larr; Beranda</span><kbd>Esc</kbd></button>
+      <button class="ks-back home-btn" id="ks-home" type="button" hidden><span>Beranda</span></button>
+    </div>
   </div>
   <div class="ks-stage" id="ks-stage"></div>`;
 document.body.appendChild(root);
@@ -156,7 +159,28 @@ function miniExams(c) {
 }
 
 function crumb() {
-  $("#ks-crumb", root).innerHTML = crumbParts().map((p) => `<li>${esc(p)}</li>`).join("");
+  const parts = crumbParts();
+  const ol = $("#ks-crumb", root);
+  ol.replaceChildren();
+  parts.forEach((p, idx) => {
+    const li = document.createElement("li");
+    const isLast = idx === parts.length - 1;
+    if (!isLast && idx <= 1) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ks-crumb-btn";
+      btn.setAttribute("data-crumb-level", String(idx));
+      btn.textContent = p;
+      li.appendChild(btn);
+    } else {
+      li.textContent = p;
+    }
+    ol.appendChild(li);
+  });
+  const backLabel = $("#ks-back span", root);
+  const homeBtn = $("#ks-home", root);
+  if (backLabel) backLabel.textContent = (course || group) ? "\u2190 Kembali" : "\u2190 Beranda";
+  if (homeBtn) homeBtn.hidden = !(course || group);
   const t = $("#ks-title", root);
   t.textContent = course ? course.nama : group ? group.main.nama : "Rangkuman";
   t.style.fontSize = "";
@@ -632,6 +656,7 @@ function openWeek(n, from, force) {
 
   page.scrollTop = 0;
   pageWrap.classList.add("show");
+  document.body.classList.add("np-reading");
   root.inert = true;
   crumb();
   setHash();
@@ -679,6 +704,7 @@ function closeWeek(force) {
   const n = week;
   week = null;
   pageWrap.classList.remove("show");
+  document.body.classList.remove("np-reading");
   root.inert = false;
   crumb();
   setHash();
@@ -937,6 +963,7 @@ function crumbParts() {
 function open(path = "") {
   document.body.classList.add("ks-open");
   document.querySelector("main")?.setAttribute("inert", "");
+  if (window.SDT && window.SDT.syncQuickNav) window.SDT.syncQuickNav("rangkuman");
   setLeft();
   markFull();
   PL && PL.warm();
@@ -1018,15 +1045,42 @@ function back() {
 
 function close() {
   if (!document.body.classList.contains("ks-open")) return;
-  document.body.classList.remove("ks-open");
+  document.body.classList.remove("ks-open", "np-reading");
+  pageWrap.classList.remove("show");
   document.querySelector("main")?.removeAttribute("inert");
   stage.replaceChildren();
   course = group = week = null;
   setUrl(location.pathname + location.search);
+  if (window.SDT && window.SDT.syncQuickNav) window.SDT.syncQuickNav(null);
   document.querySelector('.item[href="#rangkuman"]')?.focus({ preventScroll: true });
 }
 
 $("#ks-back", root).addEventListener("click", back);
+$("#ks-home", root)?.addEventListener("click", () => {
+  if (window.SDT && window.SDT.sapu) window.SDT.sapu(close);
+  else close();
+});
+$("#ks-crumb", root).addEventListener("click", (e) => {
+  const btn = e.target.closest(".ks-crumb-btn");
+  if (!btn) return;
+  const lvl = Number(btn.getAttribute("data-crumb-level"));
+  if (lvl === 0 && (course || group)) {
+    const key = group && group.key;
+    course = null;
+    group = null;
+    crumb();
+    viewCourses("out");
+    setHash();
+    if (key) setTimeout(() => stage.querySelector(`.ks-view:last-child .tc[data-g="${key}"]`)?.focus({ preventScroll: true }), 120);
+  } else if (lvl === 1 && course && group && group.items.length > 1) {
+    const id = course.id;
+    course = null;
+    crumb();
+    viewChoose("out");
+    setHash();
+    setTimeout(() => stage.querySelector(`.ks-view:last-child .rk-half[data-id="${id}"]`)?.focus({ preventScroll: true }), 120);
+  }
+});
 
 document.addEventListener("keydown", (e) => {
   if (calcDlg.open) {

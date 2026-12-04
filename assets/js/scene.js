@@ -27,14 +27,16 @@ function layout() {
   const clockEl = document.querySelector(".clock");
   if (!wm || !slab) return;
 
-  if (innerWidth <= 760) {                 // ponsel: kembali ke bentuk bawaan CSS, tulisan tegak
+  if (innerWidth <= 760) {                 // ponsel: lempeng disembunyikan agar tata letak mobile bersih
     geo = null;
     window.SDT.wordmark = null;
     slab.style.cssText = "";
     if (clockEl) clockEl.style.left = "";
     wm.style.cssText = "";
-    wm.style.fontSize = "100px";
-    wm.style.fontSize = (100 * innerHeight * 1.04) / wm.offsetHeight + "px";
+    if (wm.offsetHeight > 0) {
+      wm.style.fontSize = "100px";
+      wm.style.fontSize = (100 * innerHeight * 1.04) / wm.offsetHeight + "px";
+    }
     return;
   }
 
@@ -72,7 +74,11 @@ function layout() {
 
 function fitWordmark() {
   layout();
-  addEventListener("resize", layout);
+  let raf = 0;
+  addEventListener("resize", () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; layout(); });
+  }, { passive: true });
   if (document.fonts) document.fonts.ready.then(layout);
 }
 
@@ -92,6 +98,7 @@ function clock() {
   const moon = document.getElementById("moon");
   let last = "";
   const show = () => {
+    if (document.hidden) return;
     const t = new Date();
     const key = t.getHours() + ":" + t.getMinutes();
     if (key === last) return;
@@ -102,6 +109,7 @@ function clock() {
     document.body.classList.toggle("dark-hour", t.getHours() === 0);
   };
   show();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) show(); });
   setInterval(show, 1000);
 }
 

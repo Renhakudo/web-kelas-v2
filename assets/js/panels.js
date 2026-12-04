@@ -594,12 +594,31 @@ function makePanels(data, now = new Date()) {
         };
       }
 
-      // Default: List 24 Mahasiswa
+      // Default: List 24 Mahasiswa (default urut NRP, badge 2 digit akhir NRP)
+      const members = rawList.map((nama, idx) => {
+        const nrp = String(3326600001 + idx);
+        return { nama, nrp, nrp2: nrp.slice(-2), idx };
+      });
       return {
-        sub: `${sorted.length} mahasiswa · Klik nama untuk profil`,
-        html: `<label class="sr-only" for="cari">Cari nama atau NRP</label><input class="search" id="cari" name="cari" type="search" placeholder="Cari nama atau NRP mahasiswa\u2026" autocomplete="off" spellcheck="false"><p class="count" id="count" aria-live="polite"></p><ul class="people" id="people" translate="no"></ul>`,
+        sub: `${members.length} mahasiswa · Klik nama untuk profil`,
+        html: `
+          <label class="sr-only" for="cari">Cari nama atau NRP</label>
+          <input class="search" id="cari" name="cari" type="search" placeholder="Cari nama atau NRP (mis. 14 / Hilmi)\u2026" autocomplete="off" spellcheck="false">
+          <div class="anggota-controls">
+            <p class="count" id="count" aria-live="polite" style="margin:0;"></p>
+            <div class="anggota-sort-group" role="group" aria-label="Urutkan daftar mahasiswa">
+              <button type="button" class="sort-pill" data-sort="nrp" aria-pressed="true"><span>Urut NRP</span></button>
+              <button type="button" class="sort-pill" data-sort="abjad" aria-pressed="false"><span>Urut A–Z</span></button>
+            </div>
+          </div>
+          <ul class="people" id="people" translate="no"></ul>
+        `,
         after(body) {
           const count = body.querySelector("#count"), list = body.querySelector("#people");
+          const sortBtns = [...body.querySelectorAll(".sort-pill")];
+          const searchInput = body.querySelector("#cari");
+          let sortMode = "nrp";
+
           if (services && services.listProfiles) {
             services.listProfiles().then((pList) => {
               window.SDT.services_cache = window.SDT.services_cache || {};
@@ -607,30 +626,37 @@ function makePanels(data, now = new Date()) {
             }).catch(() => {});
           }
 
-          const draw = (q = "") => {
-            const hit = sorted.filter((n, i) => {
-              const origIdx = rawList.indexOf(n);
-              const nrp = String(3326600001 + (origIdx >= 0 ? origIdx : i));
-              const query = q.trim().toLowerCase();
-              return n.toLowerCase().includes(query) || nrp.includes(query);
-            });
-            count.textContent = q ? `${hit.length} dari ${sorted.length} nama` : `${sorted.length} nama, urut abjad (klik untuk melihat profil)`;
+          const draw = (q = searchInput ? searchInput.value : "") => {
+            const query = String(q || "").trim().toLowerCase();
+            const ordered = sortMode === "abjad"
+              ? [...members].sort((a, b) => a.nama.localeCompare(b.nama, "id"))
+              : [...members].sort((a, b) => a.idx - b.idx);
+            const hit = ordered.filter((m) =>
+              m.nama.toLowerCase().includes(query) || m.nrp.includes(query) || m.nrp2.includes(query)
+            );
+            const modeLabel = sortMode === "nrp" ? "urut NRP" : "urut abjad";
+            count.textContent = query ? `${hit.length} dari ${members.length} nama` : `${members.length} nama · ${modeLabel}`;
             list.innerHTML = hit.length
-              ? hit.map((n, i) => {
-                  const origIdx = rawList.indexOf(n);
-                  const nrp = String(3326600001 + (origIdx >= 0 ? origIdx : i));
-                  return `<li style="--i:${i}" tabindex="0" data-nim="${nrp}" role="button" aria-label="Buka profil ${esc(n)}">
-                    <span class="initial" aria-hidden="true">${initials(n)}</span>
+              ? hit.map((m, i) => `<li style="--i:${i}" tabindex="0" data-nim="${m.nrp}" role="button" aria-label="Buka profil ${esc(m.nama)}, NRP ${m.nrp}">
+                    <span class="initial nrp-badge" aria-hidden="true">${esc(m.nrp2)}</span>
                     <div>
-                      <span>${esc(n)}</span>
-                      <small class="nim-hint">NRP ${nrp}</small>
+                      <span>${esc(m.nama)}</span>
+                      <small class="nim-hint">NRP ${m.nrp}</small>
                     </div>
-                  </li>`;
-                }).join("")
+                  </li>`).join("")
               : `<li style="grid-column:1/-1;justify-content:center">Tidak ada nama yang cocok dengan "${esc(q)}"</li>`;
           };
+
+          sortBtns.forEach((btn) => {
+            btn.addEventListener("click", () => {
+              sortMode = btn.dataset.sort === "abjad" ? "abjad" : "nrp";
+              sortBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === sortMode)));
+              draw();
+            });
+          });
+
           draw();
-          body.querySelector("#cari").addEventListener("input", (e) => draw(e.target.value));
+          searchInput.addEventListener("input", (e) => draw(e.target.value));
 
           list.addEventListener("click", (e) => {
             const li = e.target.closest("li[data-nim]");

@@ -1542,7 +1542,7 @@
   kasBackBtn.id = "kas-stage-back";
   kasBackBtn.type = "button";
   const kasBackSpan = document.createElement("span");
-  kasBackSpan.textContent = "Kembali";
+  kasBackSpan.textContent = "\u2190 Beranda";
   const kasBackKbd = document.createElement("kbd");
   kasBackKbd.textContent = "Esc";
   kasBackBtn.appendChild(kasBackSpan);
@@ -1635,8 +1635,9 @@
   function setStageLeft() {
     const g = window.SDT && window.SDT.slabGeometry ? window.SDT.slabGeometry() : null;
     const desk = innerWidth > 760 && g;
+    const topOff = desk ? (kasShell.getBoundingClientRect().top || 0) : 0;
     kasShell.style.setProperty("--kas-left", (desk ? Math.max(g.edgeAt(innerHeight * 0.35), 0) + 22 : 0) + "px");
-    kasAirWrap.style.clipPath = desk ? `polygon(${g.edgeAt(0)}px 0, 100% 0, 100% 100%, ${g.edgeAt(innerHeight)}px 100%)` : "";
+    kasAirWrap.style.clipPath = desk ? `polygon(${g.edgeAt(topOff)}px 0, 100% 0, 100% 100%, ${g.edgeAt(innerHeight)}px 100%)` : "";
   }
 
   function setStageAir(ratio, instant) {
@@ -1757,6 +1758,7 @@
     stageSubtab = ["mutasi", "iuran", "rekening", "laporan"].includes(sub) ? sub : "mutasi";
     document.body.classList.add("kas-open");
     document.querySelector("main")?.setAttribute("inert", "");
+    if (window.SDT && window.SDT.syncQuickNav) window.SDT.syncQuickNav("kas");
     setStageLeft();
     kasStageEl.scrollTop = 0;
     setStageAir(0, true);
@@ -1779,6 +1781,7 @@
     stageIntroId++;
     kasShell.dataset.intro = "done";
     setUrlSafe(location.pathname + location.search);
+    if (window.SDT && window.SDT.syncQuickNav) window.SDT.syncQuickNav(null);
     document.querySelector('.item[href="#kas"]')?.focus({ preventScroll: true });
   }
 
