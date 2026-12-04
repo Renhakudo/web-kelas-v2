@@ -38,7 +38,7 @@ window.DATA.appwrite = {
 
   // ID Appwrite Functions (opsional, isi dengan Function ID setelah deploy di Appwrite Console)
   "functions": {
-    "adminResetPassword": "",
+    "adminResetPassword": "6b12f2020009753c1710",
     "kasSyncSheets": "6b07daf20013b94efa34"
   }
 };
