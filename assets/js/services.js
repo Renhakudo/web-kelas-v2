@@ -784,7 +784,8 @@
         let body = {};
         try { body = JSON.parse(exec.responseBody || '{}'); } catch {}
         if (exec.status === 'failed' || body.ok === false) {
-          throw new Error(body.message || 'Eksekusi sinkronisasi gagal.');
+          const detail = body.message || (exec.errors ? String(exec.errors).trim().slice(0, 180) : '') || (exec.responseStatusCode ? `HTTP ${exec.responseStatusCode}` : '');
+          throw new Error(detail || 'Eksekusi sinkronisasi gagal.');
         }
         return body;
       } catch (err) {

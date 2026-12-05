@@ -78,6 +78,58 @@ function onOpen() {
  * Menyiapkan hidden sheet _Sync_Meta, memastikan C4 menjumlahkan pengeluaran sampai R100,
  * serta memasang installable onEdit trigger pada Spreadsheet.
  */
+// Konfigurasi 2 tabel mutasi di Sheet1 (sejajar rapi, dipisah kolom kosong S):
+// - Pengeluaran: O6:R100 (NO, Tanggal, Jenis Pengeluaran, Jumlah)
+// - Pemasukan Lainnya (Non-Iuran): T6:W100 (NO, Tanggal, Keterangan Pemasukan, Jumlah)
+var LEDGER_TABLES = {
+  expense: {
+    type: "expense",
+    jenis: "keluar",
+    defaultKategori: "ATK & Kelas",
+    prefix: "trx-exp-",
+    noCol: 15,
+    dateCol: 16,
+    descCol: 17,
+    amtCol: 18,
+    rangeA1: "P6:R100",
+  },
+  other_income: {
+    type: "other_income",
+    jenis: "masuk",
+    defaultKategori: "Pemasukan Lainnya",
+    prefix: "trx-inc-",
+    noCol: 20,
+    dateCol: 21,
+    descCol: 22,
+    amtCol: 23,
+    rangeA1: "U6:W100",
+  },
+};
+
+function ensureOtherIncomeTable_(sheet) {
+  var titleCell = sheet.getRange("T2");
+  if (!String(titleCell.getValue() || "").trim()) {
+    titleCell.setValue("PEMASUKAN LAINNYA").setFontWeight("bold");
+  }
+  var headRange = sheet.getRange("T5:W5");
+  var headVals = headRange.getValues()[0];
+  if (!headVals[0] && !headVals[1] && !headVals[2] && !headVals[3]) {
+    headRange
+      .setValues([["NO", "Tanggal", "Keterangan Pemasukan", "Jumlah"]])
+      .setFontWeight("bold");
+  }
+  // Pastikan C3 (Total Pemasukan) menjumlahkan iuran (L9:L32) + pemasukan lainnya (W6:W100)
+  var c3Formula = String(sheet.getRange("C3").getFormula() || "");
+  if (!c3Formula || c3Formula.toUpperCase().indexOf("W6:W100") === -1) {
+    sheet.getRange("C3").setFormula("=SUM(L9:L32)+SUM(W6:W100)");
+  }
+  // Pastikan C4 (Total Pengeluaran) menjangkau sampai baris 100
+  var c4Formula = String(sheet.getRange("C4").getFormula() || "");
+  if (!c4Formula || c4Formula.toUpperCase().indexOf("R20") !== -1) {
+    sheet.getRange("C4").setFormula("=SUM(R6:R100)");
+  }
+}
+
 function setupKasSyncSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var mainSheet = ss.getSheetByName(MAIN_SHEET_NAME);
@@ -85,25 +137,27 @@ function setupKasSyncSheet() {
     throw new Error('Sheet "' + MAIN_SHEET_NAME + '" tidak ditemukan.');
   }
 
-  // Pastikan formula total pengeluaran menjangkau sampai baris 100
-  var c4Formula = String(mainSheet.getRange("C4").getFormula() || "");
-  if (!c4Formula || c4Formula.toUpperCase().indexOf("R20") !== -1) {
-    mainSheet.getRange("C4").setFormula("=SUM(R6:R100)");
-  }
+  // Siapkan header tabel PEMASUKAN LAINNYA (T..W) & rumus C3/C4
+  ensureOtherIncomeTable_(mainSheet);
 
   // Buat atau pastikan sheet tersembunyi _Sync_Meta ada
   getOrCreateMetaSheet_(ss);
 
-  // Pasang installable onEdit trigger (hapus duplikat lama dulu)
+  // Pasang installable onEdit & onChange trigger (hapus duplikat lama dulu)
   var triggers = ScriptApp.getProjectTriggers();
   for (var i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === "onEditInstalled") {
+    var fn = triggers[i].getHandlerFunction();
+    if (fn === "onEditInstalled" || fn === "onChangeInstalled") {
       ScriptApp.deleteTrigger(triggers[i]);
     }
   }
   ScriptApp.newTrigger("onEditInstalled").forSpreadsheet(ss).onEdit().create();
+  ScriptApp.newTrigger("onChangeInstalled")
+    .forSpreadsheet(ss)
+    .onChange()
+    .create();
   SpreadsheetApp.getUi().alert(
-    'Setup selesai! Anda cukup mencentang checkbox & mengisi tabel pengeluaran di "' +
+    'Setup selesai! Anda dapat mencentang checkbox iuran (C9:K32), mengisi Pengeluaran (O6:R100), maupun Pemasukan Lainnya (T6:W100) langsung di "' +
       MAIN_SHEET_NAME +
       '".',
   );
@@ -114,7 +168,7 @@ function getOrCreateMetaSheet_(ss) {
   if (!meta) {
     meta = ss.insertSheet(META_SHEET_NAME);
     meta
-      .getRange(1, 1, 1, 6)
+      .getRange(1, 1, 1, 7)
       .setValues([
         [
           "transaction_id",
@@ -123,9 +177,12 @@ function getOrCreateMetaSheet_(ss) {
           "updated_at",
           "sync_status",
           "last_error",
+          "tx_status",
         ],
       ]);
     meta.hideSheet();
+  } else if (meta.getLastColumn() < 7) {
+    meta.getRange(1, 7).setValue("tx_status");
   }
   return meta;
 }
@@ -331,68 +388,96 @@ function onEditInstalled(e) {
       }
     }
 
-    // 2. Cek perubahan pada Tabel LAPORAN PENGELUARAN (P6:R100 -> col 16..18)
-    if (endCol >= 16 && startCol <= 18 && endRow >= 6) {
-      for (var er = Math.max(6, startRow); er <= Math.min(100, endRow); er++) {
-        var rowExp = sheet.getRange(er, 16, 1, 3).getValues()[0]; // P, Q, R
-        var tglIso = normalizeDateCell_(rowExp[0]);
-        var jenisPengeluaran = String(rowExp[1] || "").trim();
-        var jumlah = Number(rowExp[2] || 0);
-        var existingMeta = findMetaBySheetRow_(meta, "expense", er);
+    // 2. Cek perubahan pada Tabel LAPORAN PENGELUARAN (O6:R100) & PEMASUKAN LAINNYA (T6:W100)
+    var ledgerList = [LEDGER_TABLES.expense, LEDGER_TABLES.other_income];
+    for (var li = 0; li < ledgerList.length; li++) {
+      var tbl = ledgerList[li];
+      if (endCol >= tbl.noCol && startCol <= tbl.amtCol && endRow >= 6) {
+        if (tbl.type === "other_income") {
+          ensureOtherIncomeTable_(sheet);
+        }
+        for (var er = Math.max(6, startRow); er <= Math.min(100, endRow); er++) {
+          var rowVals = sheet.getRange(er, tbl.dateCol, 1, 3).getValues()[0]; // Tanggal, Keterangan, Jumlah
+          var tglIso = normalizeDateCell_(rowVals[0]);
+          var ketText = String(rowVals[1] || "").trim();
+          var jumlah = Number(rowVals[2] || 0);
+          var existingMeta = findMetaBySheetRow_(meta, tbl.type, er);
 
-        // Jika seluruh P, Q, R dikosongkan dan sebelumnya ada record -> soft delete
-        if (!tglIso && !jenisPengeluaran && !jumlah) {
-          if (existingMeta && existingMeta.transaction_id) {
-            var delIso = new Date().toISOString();
-            upsertMetaRecord_(
-              meta,
-              existingMeta.transaction_id,
-              "expense",
-              er,
-              delIso,
-              "pending",
-              "",
-            );
-            batch.push({
-              transaction_id: existingMeta.transaction_id,
-              tanggal: normalizeDateCell_(new Date()),
-              jenis: "keluar",
-              kategori: "ATK & Kelas",
-              nominal: 0,
-              keterangan: "Dihapus dari Sheet1",
-              mahasiswa_nama: "",
-              status: "deleted",
-              source: "sheets",
-              updated_at: delIso,
-            });
+          // Jika baris dikosongkan (seluruh 3 kolom kosong, atau Keterangan & Jumlah keduanya kosong) -> soft delete
+          var isRowCleared =
+            (!tglIso && !ketText && !jumlah) ||
+            (!ketText && (isNaN(jumlah) || jumlah <= 0));
+          if (isRowCleared) {
+            if (existingMeta && existingMeta.transaction_id) {
+              var delIso = new Date().toISOString();
+              if (!tglIso && !ketText && !jumlah) {
+                sheet.getRange(er, tbl.noCol).clearContent();
+              }
+              upsertMetaRecord_(
+                meta,
+                existingMeta.transaction_id,
+                tbl.type,
+                0,
+                delIso,
+                "pending",
+                "",
+                "deleted",
+              );
+              batch.push({
+                transaction_id: existingMeta.transaction_id,
+                tanggal: tglIso || normalizeDateCell_(new Date()),
+                jenis: tbl.jenis,
+                kategori: tbl.defaultKategori,
+                nominal: 0,
+                keterangan: "Dihapus dari Sheet1",
+                mahasiswa_nama: "",
+                status: "deleted",
+                source: "sheets",
+                updated_at: delIso,
+              });
+            }
+            continue;
           }
-          continue;
-        }
 
-        // Tunggu sampai minimal Keterangan dan Jumlah terisi valid (tanggal default hari ini jika belum diisi)
-        if (!jenisPengeluaran || isNaN(jumlah) || jumlah <= 0) {
-          continue;
-        }
-        if (!tglIso) {
-          tglIso = normalizeDateCell_(new Date());
-        }
+          // Tunggu sampai minimal Keterangan dan Jumlah terisi valid
+          if (!ketText || isNaN(jumlah) || jumlah <= 0) {
+            continue;
+          }
+          if (!tglIso) {
+            tglIso = normalizeDateCell_(new Date());
+          }
+          if (!sheet.getRange(er, tbl.noCol).getValue()) {
+            sheet.getRange(er, tbl.noCol).setValue(er - 5);
+          }
 
-        var expTxId =
-          (existingMeta && existingMeta.transaction_id) || "trx-exp-row-" + er;
-        var expIso = new Date().toISOString();
-        upsertMetaRecord_(meta, expTxId, "expense", er, expIso, "pending", "");
-        batch.push({
-          transaction_id: expTxId,
-          tanggal: tglIso,
-          jenis: "keluar",
-          kategori: "ATK & Kelas",
-          nominal: Math.round(jumlah),
-          keterangan: jenisPengeluaran,
-          mahasiswa_nama: "",
-          status: "aktif",
-          source: "sheets",
-          updated_at: expIso,
-        });
+          var rowTxId =
+            (existingMeta && existingMeta.transaction_id) ||
+            tbl.prefix + er + "-" + Date.now().toString(36);
+          var rowIso = new Date().toISOString();
+          detachMetaSheetRow_(meta, tbl.type, er, rowTxId);
+          upsertMetaRecord_(
+            meta,
+            rowTxId,
+            tbl.type,
+            er,
+            rowIso,
+            "pending",
+            "",
+            "aktif",
+          );
+          batch.push({
+            transaction_id: rowTxId,
+            tanggal: tglIso,
+            jenis: tbl.jenis,
+            kategori: tbl.defaultKategori,
+            nominal: Math.round(jumlah),
+            keterangan: ketText,
+            mahasiswa_nama: "",
+            status: "aktif",
+            source: "sheets",
+            updated_at: rowIso,
+          });
+        }
       }
     }
 
@@ -411,6 +496,41 @@ function onEditInstalled(e) {
           "Gagal auto-sync ke Appwrite: " + pushResult.error,
           "Kas SDT A Sync",
           8,
+        );
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Installable onChange trigger: menangkap penghapusan baris via klik kanan ("Delete row")
+ * yang tidak memicu onEdit di Google Sheets, lalu langsung menyinkronkan ke Appwrite.
+ */
+function onChangeInstalled(e) {
+  if (!e || (e.changeType !== "REMOVE_ROW" && e.changeType !== "OTHER")) return;
+  var props = PropertiesService.getScriptProperties();
+  var syncingSince = Number(props.getProperty("SYNCING_FROM_APPWRITE") || 0);
+  if (syncingSince && Date.now() - syncingSince < 3000) return;
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) return;
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(MAIN_SHEET_NAME);
+    if (!sheet) return;
+    var meta = getOrCreateMetaSheet_(ss);
+    var batch = collectDeletedExpensesFromMeta_(sheet, meta);
+    if (batch.length > 0) {
+      var res = pushBatchToAppwrite_(meta, batch);
+      if (res.ok) {
+        ss.toast(
+          "Penghapusan baris pengeluaran tersinkron ke Appwrite & Web (" +
+            batch.length +
+            ").",
+          "Kas SDT A Sync",
+          3,
         );
       }
     }
@@ -538,8 +658,14 @@ function applyTransactionsToSheet1_(sheet, meta, items, forceOverwrite) {
       }
     }
 
-    // Legacy / bulk Iuran Kas transaction (mis. trx-real-01..04 dengan mahasiswa_nama)
-    if (tx.jenis === "masuk" && tx.mahasiswa_nama && status !== "deleted") {
+    // Legacy / bulk Iuran Kas transaction (khusus ID lama trx-real-01..04 dengan kategori Iuran Kas)
+    if (
+      tx.jenis === "masuk" &&
+      tx.mahasiswa_nama &&
+      tx.kategori === "Iuran Kas" &&
+      txId.indexOf("trx-real-") === 0 &&
+      status !== "deleted"
+    ) {
       var stuRow = findStudentRowInSheet1_(sheet, tx.mahasiswa_nama);
       if (stuRow > 0) {
         var monthsPaid = Math.min(
@@ -566,58 +692,106 @@ function applyTransactionsToSheet1_(sheet, meta, items, forceOverwrite) {
       }
     }
 
-    // B. Transaksi Pengeluaran -> Tabel LAPORAN PENGELUARAN (O..R baris 6..100)
-    if (tx.jenis === "keluar") {
-      var rowFromIdMatch = txId.match(/^trx-exp-row-(\d+)$/);
-      var expRow =
-        existingMeta && existingMeta.sheet_row
+    // B & C. Pengeluaran -> LAPORAN PENGELUARAN (O6:R100) | Pemasukan Non-Iuran -> PEMASUKAN LAINNYA (T6:W100)
+    if (tx.jenis === "keluar" || tx.jenis === "masuk") {
+      var tbl =
+        tx.jenis === "keluar"
+          ? LEDGER_TABLES.expense
+          : LEDGER_TABLES.other_income;
+
+      // Mitigasi perubahan jenis (masuk <-> keluar): bila sebelumnya ada di tabel lawan, bersihkan baris lama dulu
+      if (
+        existingMeta &&
+        existingMeta.target_type &&
+        existingMeta.target_type !== tbl.type &&
+        LEDGER_TABLES[existingMeta.target_type] &&
+        Number(existingMeta.sheet_row) >= 6
+      ) {
+        var oldTbl = LEDGER_TABLES[existingMeta.target_type];
+        sheet
+          .getRange(Number(existingMeta.sheet_row), oldTbl.noCol, 1, 4)
+          .clearContent();
+      }
+
+      if (tbl.type === "other_income") {
+        ensureOtherIncomeTable_(sheet);
+      }
+
+      var rowFromIdMatch =
+        tbl.type === "expense"
+          ? txId.match(/^trx-exp-row-(\d+)$/)
+          : txId.match(/^trx-inc-row-(\d+)$/);
+      var targetRow =
+        existingMeta &&
+        existingMeta.target_type === tbl.type &&
+        Number(existingMeta.sheet_row) >= 6
           ? Number(existingMeta.sheet_row)
           : rowFromIdMatch
             ? Number(rowFromIdMatch[1])
             : -1;
+
       if (status === "deleted") {
-        // Hanya hapus baris jika memang dipetakan ke baris spesifik (jangan hapus via fuzzy match keterangan)
-        if (expRow >= 6) {
-          sheet.getRange(expRow, 16, 1, 3).clearContent();
-          upsertMetaRecord_(
-            meta,
-            txId,
-            "expense",
-            expRow,
-            incomingTs,
-            "synced",
-            "",
+        if (targetRow < 6 && tx.keterangan && Number(tx.nominal || 0) > 0) {
+          targetRow = findLedgerRowExact_(
+            sheet,
+            tbl,
+            tx.keterangan,
+            tx.nominal,
           );
         }
-        results.push({ transaction_id: txId, action: "cleared_expense_row" });
+        if (targetRow >= 6) {
+          sheet.getRange(targetRow, tbl.noCol, 1, 4).clearContent();
+        }
+        upsertMetaRecord_(
+          meta,
+          txId,
+          tbl.type,
+          0,
+          incomingTs,
+          "synced",
+          "",
+          "deleted",
+        );
+        results.push({
+          transaction_id: txId,
+          action: "cleared_" + tbl.type + "_row",
+        });
       } else {
-        if (expRow < 6) {
-          expRow = findExpenseRowForTx_(
+        if (targetRow < 6) {
+          targetRow = findLedgerRowForTx_(
             sheet,
-            meta,
-            txId,
+            tbl,
             tx.keterangan,
             tx.tanggal,
             tx.nominal,
           );
         }
-        if (expRow < 6) {
-          expRow = findFirstEmptyExpenseRow_(sheet);
+        if (targetRow < 6) {
+          targetRow = findFirstEmptyLedgerRow_(sheet, tbl);
         }
-        sheet.getRange(expRow, 15).setValue(expRow - 5); // Kolom O: NO
-        sheet.getRange(expRow, 16).setValue(normalizeDateCell_(tx.tanggal));
-        sheet.getRange(expRow, 17).setValue(String(tx.keterangan || ""));
-        sheet.getRange(expRow, 18).setValue(Number(tx.nominal || 0));
+        detachMetaSheetRow_(meta, tbl.type, targetRow, txId);
+        sheet.getRange(targetRow, tbl.noCol).setValue(targetRow - 5);
+        sheet
+          .getRange(targetRow, tbl.dateCol)
+          .setValue(normalizeDateCell_(tx.tanggal));
+        sheet
+          .getRange(targetRow, tbl.descCol)
+          .setValue(String(tx.keterangan || ""));
+        sheet.getRange(targetRow, tbl.amtCol).setValue(Number(tx.nominal || 0));
         upsertMetaRecord_(
           meta,
           txId,
-          "expense",
-          expRow,
+          tbl.type,
+          targetRow,
           incomingTs,
           "synced",
           "",
+          "aktif",
         );
-        results.push({ transaction_id: txId, action: "upserted_expense_row" });
+        results.push({
+          transaction_id: txId,
+          action: "upserted_" + tbl.type + "_row",
+        });
       }
     }
   }
@@ -658,31 +832,176 @@ function exportSheet1AsTransactions_(sheet, meta) {
     }
   }
 
-  // 2. Export baris pengeluaran P6:R100
-  var expRows = sheet.getRange("P6:R100").getValues();
-  for (var r = 0; r < expRows.length; r++) {
-    var sheetRow = r + 6;
-    var tgl = normalizeDateCell_(expRows[r][0]);
-    var ket = String(expRows[r][1] || "").trim();
-    var jml = Number(expRows[r][2] || 0);
-    if (!tgl || !ket || isNaN(jml) || jml <= 0) continue;
-    var mRec = findMetaBySheetRow_(meta, "expense", sheetRow);
-    var eTxId = (mRec && mRec.transaction_id) || "trx-exp-row-" + sheetRow;
-    out.push({
-      transaction_id: eTxId,
-      tanggal: tgl,
-      jenis: "keluar",
-      kategori: "ATK & Kelas",
-      nominal: Math.round(jml),
-      keterangan: ket,
-      mahasiswa_nama: "",
-      status: "aktif",
-      source: "sheets",
-      updated_at: (mRec && mRec.updated_at) || new Date().toISOString(),
-    });
+  // 2. Export baris aktif dari LAPORAN PENGELUARAN (P6:R100) & PEMASUKAN LAINNYA (U6:W100)
+  var activeLedgerIds = {};
+  var ledgerList = [LEDGER_TABLES.expense, LEDGER_TABLES.other_income];
+  for (var li = 0; li < ledgerList.length; li++) {
+    var tbl = ledgerList[li];
+    var lRows = sheet.getRange(tbl.rangeA1).getValues();
+    for (var r = 0; r < lRows.length; r++) {
+      var sheetRow = r + 6;
+      var tgl = normalizeDateCell_(lRows[r][0]);
+      var ket = String(lRows[r][1] || "").trim();
+      var jml = Number(lRows[r][2] || 0);
+      if (!ket || isNaN(jml) || jml <= 0) continue;
+      if (!tgl) tgl = normalizeDateCell_(new Date());
+      var mRec = findMetaBySheetRow_(meta, tbl.type, sheetRow);
+      var lTxId =
+        (mRec && mRec.transaction_id) || tbl.prefix + "row-" + sheetRow;
+      activeLedgerIds[lTxId] = true;
+      out.push({
+        transaction_id: lTxId,
+        tanggal: tgl,
+        jenis: tbl.jenis,
+        kategori: tbl.defaultKategori,
+        nominal: Math.round(jml),
+        keterangan: ket,
+        mahasiswa_nama: "",
+        status: "aktif",
+        source: "sheets",
+        updated_at: (mRec && mRec.updated_at) || new Date().toISOString(),
+      });
+    }
+  }
+
+  // 3. Export pengeluaran & pemasukan lainnya yang sebelumnya aktif di _Sync_Meta namun barisnya kini kosong/terhapus
+  var deletedLedger = collectDeletedExpensesFromMeta_(
+    sheet,
+    meta,
+    activeLedgerIds,
+  );
+  for (var d = 0; d < deletedLedger.length; d++) {
+    out.push(deletedLedger[d]);
   }
 
   return out;
+}
+
+function collectDeletedExpensesFromMeta_(sheet, meta, activeLedgerIds) {
+  var out = [];
+  var last = meta.getLastRow();
+  if (last <= 1) return out;
+  var cols = Math.max(7, meta.getLastColumn());
+  var rows = meta.getRange(2, 1, last - 1, cols).getValues();
+  var cachedRanges = {
+    expense: sheet.getRange(LEDGER_TABLES.expense.rangeA1).getValues(),
+    other_income: sheet
+      .getRange(LEDGER_TABLES.other_income.rangeA1)
+      .getValues(),
+  };
+  var nowIso = new Date().toISOString();
+
+  for (var i = 0; i < rows.length; i++) {
+    var txId = String(rows[i][0] || "").trim();
+    var targetType = String(rows[i][1] || "");
+    var tbl = LEDGER_TABLES[targetType];
+    var sheetRow = Number(rows[i][2] || 0);
+    var txStatus = String(rows[i][6] || "aktif").toLowerCase();
+    if (!txId || !tbl) continue;
+    if (activeLedgerIds && activeLedgerIds[txId]) continue;
+
+    if (txStatus === "deleted") {
+      if (String(rows[i][4] || "").toLowerCase() !== "synced") {
+        out.push({
+          transaction_id: txId,
+          tanggal: normalizeDateCell_(new Date()),
+          jenis: tbl.jenis,
+          kategori: tbl.defaultKategori,
+          nominal: 0,
+          keterangan: "Dihapus dari Sheet1",
+          mahasiswa_nama: "",
+          status: "deleted",
+          source: "sheets",
+          updated_at: rows[i][3] || nowIso,
+        });
+      }
+      continue;
+    }
+
+    if (sheetRow >= 6 && sheetRow <= 100) {
+      var rData = cachedRanges[targetType][sheetRow - 6];
+      var ket = String(rData[1] || "").trim();
+      var jml = Number(rData[2] || 0);
+      if (!ket || isNaN(jml) || jml <= 0) {
+        upsertMetaRecord_(
+          meta,
+          txId,
+          targetType,
+          0,
+          nowIso,
+          "pending",
+          "",
+          "deleted",
+        );
+        out.push({
+          transaction_id: txId,
+          tanggal: normalizeDateCell_(new Date()),
+          jenis: tbl.jenis,
+          kategori: tbl.defaultKategori,
+          nominal: 0,
+          keterangan: "Dihapus dari Sheet1",
+          mahasiswa_nama: "",
+          status: "deleted",
+          source: "sheets",
+          updated_at: nowIso,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function findLedgerRowExact_(sheet, tbl, keterangan, nominal) {
+  var rows = sheet.getRange(tbl.rangeA1).getValues();
+  var normKet = String(keterangan || "")
+    .trim()
+    .toLowerCase();
+  var normNom = Math.round(Number(nominal || 0));
+  if (!normKet || normNom <= 0) return -1;
+  for (var i = 0; i < rows.length; i++) {
+    var rKet = String(rows[i][1] || "")
+      .trim()
+      .toLowerCase();
+    var rNom = Math.round(Number(rows[i][2] || 0));
+    if (rKet === normKet && rNom === normNom) {
+      return i + 6;
+    }
+  }
+  return -1;
+}
+
+function findLedgerRowForTx_(sheet, tbl, keterangan, tanggal, nominal) {
+  var rows = sheet.getRange(tbl.rangeA1).getValues();
+  var normKet = String(keterangan || "")
+    .trim()
+    .toLowerCase();
+  var normTgl = normalizeDateCell_(tanggal);
+  var normNom = Math.round(Number(nominal || 0));
+  for (var i = 0; i < rows.length; i++) {
+    var rKet = String(rows[i][1] || "")
+      .trim()
+      .toLowerCase();
+    var rTgl = normalizeDateCell_(rows[i][0]);
+    var rNom = Math.round(Number(rows[i][2] || 0));
+    if (
+      rKet &&
+      rKet === normKet &&
+      (!normTgl || rTgl === normTgl || (normNom > 0 && rNom === normNom))
+    ) {
+      return i + 6;
+    }
+  }
+  return -1;
+}
+
+function findFirstEmptyLedgerRow_(sheet, tbl) {
+  var rows = sheet.getRange(tbl.rangeA1).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (!rows[i][0] && !rows[i][1] && !rows[i][2]) {
+      return i + 6;
+    }
+  }
+  return 100;
 }
 
 function findExpenseRowForTx_(sheet, meta, txId, keterangan, tanggal, nominal) {
@@ -722,7 +1041,8 @@ function findFirstEmptyExpenseRow_(sheet) {
 function findMetaByTxId_(meta, txId) {
   var last = meta.getLastRow();
   if (last <= 1) return null;
-  var rows = meta.getRange(2, 1, last - 1, 6).getValues();
+  var cols = Math.max(7, meta.getLastColumn());
+  var rows = meta.getRange(2, 1, last - 1, cols).getValues();
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i][0] || "") === txId) {
       return {
@@ -732,20 +1052,25 @@ function findMetaByTxId_(meta, txId) {
         sheet_row: rows[i][2],
         updated_at: rows[i][3],
         sync_status: rows[i][4],
+        tx_status: rows[i][6] || "aktif",
       };
     }
   }
   return null;
 }
 
+// Cari pemetaan AKTIF terbaru untuk sebuah baris Sheet1 (pindai dari bawah ke atas, lewati yang sudah deleted)
 function findMetaBySheetRow_(meta, targetType, sheetRow) {
   var last = meta.getLastRow();
   if (last <= 1) return null;
-  var rows = meta.getRange(2, 1, last - 1, 6).getValues();
-  for (var i = 0; i < rows.length; i++) {
+  var cols = Math.max(7, meta.getLastColumn());
+  var rows = meta.getRange(2, 1, last - 1, cols).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var txStatus = String(rows[i][6] || "aktif").toLowerCase();
     if (
       String(rows[i][1]) === targetType &&
-      Number(rows[i][2]) === Number(sheetRow)
+      Number(rows[i][2]) === Number(sheetRow) &&
+      txStatus !== "deleted"
     ) {
       return {
         metaRow: i + 2,
@@ -754,10 +1079,28 @@ function findMetaBySheetRow_(meta, targetType, sheetRow) {
         sheet_row: rows[i][2],
         updated_at: rows[i][3],
         sync_status: rows[i][4],
+        tx_status: txStatus,
       };
     }
   }
   return null;
+}
+
+// Lepaskan ikatan baris fisik dari record meta lama agar tidak pernah ada 2 transaction_id di 1 baris Sheet1
+function detachMetaSheetRow_(meta, targetType, sheetRow, exceptTxId) {
+  var last = meta.getLastRow();
+  if (last <= 1 || Number(sheetRow) < 6) return;
+  var cols = Math.max(7, meta.getLastColumn());
+  var rows = meta.getRange(2, 1, last - 1, cols).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (
+      String(rows[i][1]) === targetType &&
+      Number(rows[i][2]) === Number(sheetRow) &&
+      String(rows[i][0] || "") !== String(exceptTxId || "")
+    ) {
+      meta.getRange(i + 2, 3).setValue(0);
+    }
+  }
 }
 
 function upsertMetaRecord_(
@@ -768,13 +1111,24 @@ function upsertMetaRecord_(
   updatedAt,
   syncStatus,
   lastError,
+  txStatus,
 ) {
   var existing = findMetaByTxId_(meta, txId);
+  var statusVal =
+    txStatus || (existing && existing.tx_status) || "aktif";
   var vals = [
-    [txId, targetType, sheetRow, updatedAt, syncStatus, lastError || ""],
+    [
+      txId,
+      targetType,
+      sheetRow,
+      updatedAt,
+      syncStatus,
+      lastError || "",
+      statusVal,
+    ],
   ];
   if (existing) {
-    meta.getRange(existing.metaRow, 1, 1, 6).setValues(vals);
+    meta.getRange(existing.metaRow, 1, 1, 7).setValues(vals);
   } else {
     meta.appendRow(vals[0]);
   }
@@ -808,14 +1162,16 @@ function pushBatchToAppwrite_(meta, batch) {
     );
     for (var j = 0; j < batch.length; j++) {
       var ex = findMetaByTxId_(meta, batch[j].transaction_id);
+      var bStatus = String(batch[j].status || "aktif").toLowerCase();
       upsertMetaRecord_(
         meta,
         batch[j].transaction_id,
         (ex && ex.target_type) || "sync",
-        (ex && ex.sheet_row) || 0,
+        bStatus === "deleted" ? 0 : (ex && ex.sheet_row) || 0,
         batch[j].updated_at,
         "synced",
         "",
+        bStatus,
       );
     }
     return { ok: true };

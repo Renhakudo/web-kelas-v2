@@ -27,6 +27,51 @@ async function appwriteReq(endpoint, projectId, apiKey, apiPath, method = 'GET',
   );
 }
 
+async function listAllCashTransactions(endpoint, projectId, apiKey, dbId) {
+  const q = encodeURIComponent(JSON.stringify({ method: 'limit', values: [250] }));
+  const res = await appwriteReq(
+    endpoint,
+    projectId,
+    apiKey,
+    `/databases/${dbId}/collections/cash_transactions/documents?queries[]=${q}`,
+    'GET'
+  );
+  return (res.data && Array.isArray(res.data.documents)) ? res.data.documents : [];
+}
+
+function ledgerSignature(tx) {
+  if (!tx) return '';
+  const txId = String(tx.transaction_id || tx.$id || '');
+  const isIuran = tx.jenis === 'masuk' && (txId.startsWith('iuran-') || tx.kategori === 'Iuran Kas');
+  if (isIuran) return '';
+  const ket = String(tx.keterangan || '').trim().toLowerCase();
+  const nom = Math.round(Number(tx.nominal || 0));
+  if (!ket || nom <= 0) return '';
+  return `${tx.jenis || ''}|${tx.tanggal || ''}|${nom}|${ket}`;
+}
+
+function isSameTxData(existing, incoming) {
+  return (
+    String(existing.tanggal || '') === String(incoming.tanggal || '') &&
+    String(existing.jenis || '') === String(incoming.jenis || '') &&
+    String(existing.kategori || '') === String(incoming.kategori || '') &&
+    Number(existing.nominal || 0) === Number(incoming.nominal || 0) &&
+    String(existing.keterangan || '') === String(incoming.keterangan || '') &&
+    String(existing.mahasiswa_nama || '') === String(incoming.mahasiswa_nama || '') &&
+    String(existing.status || 'aktif') === String(incoming.status || 'aktif')
+  );
+}
+
+async function runBatched(items, concurrency, worker) {
+  const out = [];
+  for (let i = 0; i < items.length; i += concurrency) {
+    const slice = items.slice(i, i + concurrency);
+    const res = await Promise.all(slice.map(worker));
+    out.push(...res);
+  }
+  return out;
+}
+
 async function findTxByTransactionId(endpoint, projectId, apiKey, dbId, txId) {
   const q = encodeURIComponent(JSON.stringify({ method: 'equal', attribute: 'transaction_id', values: [txId] }));
   const res = await appwriteReq(
@@ -205,21 +250,40 @@ module.exports = async ({ req, res, log, error }) => {
       }
 
       const results = [];
-      for (const rawItem of items) {
+      // Ambil semua dokumen 1x untuk mencegah duplikat pengeluaran lintas-ID & hindari puluhan query serial
+      const allExisting = await listAllCashTransactions(endpoint, projectId, apiKey, dbId);
+      const byTxId = new Map();
+      const byExpSig = new Map();
+      for (const doc of allExisting) {
+        if (doc.transaction_id) byTxId.set(doc.transaction_id, doc);
+        if (doc.$id) byTxId.set(doc.$id, doc);
+        if (String(doc.status || 'aktif') !== 'deleted') {
+          const sig = ledgerSignature(doc);
+          if (sig && !byExpSig.has(sig)) byExpSig.set(sig, doc);
+        }
+      }
+
+      const processed = await runBatched(items, 5, async (rawItem) => {
         const check = validateTransaction(rawItem, 'sheets');
         if (!check.valid) {
-          results.push({ transaction_id: rawItem && rawItem.transaction_id, ok: false, error: check.error });
-          continue;
+          return { transaction_id: rawItem && rawItem.transaction_id, ok: false, error: check.error };
         }
         const tx = check.data;
         tx.source = 'sheets'; // Kunci penanda sumber agar tidak loop balik ke Sheets
 
-        const existing = await findTxByTransactionId(endpoint, projectId, apiKey, dbId, tx.transaction_id);
+        let existing = byTxId.get(tx.transaction_id) || null;
+        // Deduplikasi pengeluaran & pemasukan non-iuran aktif lintas-ID
+        if (!existing && tx.status !== 'deleted') {
+          const sig = ledgerSignature(tx);
+          if (sig && byExpSig.has(sig)) {
+            existing = byExpSig.get(sig);
+          }
+        }
+
         if (existing) {
           const existingTs = existing.updated_at || existing.$updatedAt;
           if (!isIncomingNewer(existingTs, tx.updated_at)) {
-            results.push({ transaction_id: tx.transaction_id, ok: true, action: 'skipped_conflict_appwrite_newer' });
-            continue;
+            return { transaction_id: tx.transaction_id, ok: true, action: 'skipped_conflict_appwrite_newer' };
           }
           await appwriteReq(
             endpoint,
@@ -229,7 +293,7 @@ module.exports = async ({ req, res, log, error }) => {
             'PATCH',
             {
               data: {
-                transaction_id: tx.transaction_id,
+                transaction_id: existing.transaction_id || tx.transaction_id,
                 tanggal: tx.tanggal,
                 jenis: tx.jenis,
                 kategori: tx.kategori,
@@ -243,10 +307,14 @@ module.exports = async ({ req, res, log, error }) => {
               }
             }
           );
-          results.push({ transaction_id: tx.transaction_id, ok: true, action: 'updated_in_appwrite' });
+          return { transaction_id: existing.transaction_id || tx.transaction_id, ok: true, action: 'updated_in_appwrite' };
         } else {
+          // Jangan buat dokumen baru bila incoming sudah berstatus deleted
+          if (tx.status === 'deleted') {
+            return { transaction_id: tx.transaction_id, ok: true, action: 'skipped_delete_not_found' };
+          }
           const safeDocId = /^[a-zA-Z0-9._-]{1,36}$/.test(tx.transaction_id) ? tx.transaction_id : 'unique()';
-          await appwriteReq(
+          const created = await appwriteReq(
             endpoint,
             projectId,
             apiKey,
@@ -277,9 +345,15 @@ module.exports = async ({ req, res, log, error }) => {
               ]
             }
           );
-          results.push({ transaction_id: tx.transaction_id, ok: true, action: 'created_in_appwrite' });
+          if (created.data) {
+            byTxId.set(tx.transaction_id, created.data);
+            const sig = ledgerSignature(tx);
+            if (sig) byExpSig.set(sig, created.data);
+          }
+          return { transaction_id: tx.transaction_id, ok: true, action: 'created_in_appwrite' };
         }
-      }
+      });
+      results.push(...processed);
 
       await writeActivityLog(endpoint, projectId, apiKey, dbId, 'google-sheets', 'Google Sheets Sync', 'pull_from_sheets', `Menyinkronkan ${results.length} baris dari Google Sheets.`);
       log(`Sheets -> Appwrite selesai: ${JSON.stringify(results)}`);
@@ -340,34 +414,58 @@ module.exports = async ({ req, res, log, error }) => {
       }));
 
       await pushToGas(gasUrl, gasSecret, 'upsert_batch', { transactions: txs });
-      for (const d of docs) {
-        if (d.sync_status !== 'synced') {
-          await appwriteReq(endpoint, projectId, apiKey, `/databases/${dbId}/collections/cash_transactions/documents/${d.$id}`, 'PATCH', {
-            data: { sync_status: 'synced', transaction_id: d.transaction_id || d.$id }
-          }).catch(() => {});
-        }
-      }
+      const unsyncedDocs = docs.filter((d) => d.sync_status !== 'synced');
+      await runBatched(unsyncedDocs, 5, (d) =>
+        appwriteReq(endpoint, projectId, apiKey, `/databases/${dbId}/collections/cash_transactions/documents/${d.$id}`, 'PATCH', {
+          data: { sync_status: 'synced', transaction_id: d.transaction_id || d.$id }
+        }).catch(() => {})
+      );
       await writeActivityLog(endpoint, projectId, apiKey, dbId, callerId, callerProfile.nama_lengkap, 'push_all_sheets', `Mendorong ${txs.length} transaksi ke Google Sheets.`);
       return res.json({ ok: true, action: 'pushed_all', count: txs.length }, 200);
     }
 
     if (action === 'pull_from_sheets') {
-      const gasRes = await pushToGas(gasUrl, gasSecret, 'export_all', {});
+      const [gasRes, existingDocs] = await Promise.all([
+        pushToGas(gasUrl, gasSecret, 'export_all', {}),
+        listAllCashTransactions(endpoint, projectId, apiKey, dbId)
+      ]);
       const sheetTxs = (gasRes.data && Array.isArray(gasRes.data.transactions)) ? gasRes.data.transactions : [];
+      const byTxId = new Map();
+      const byExpSig = new Map();
+      for (const doc of existingDocs) {
+        if (doc.transaction_id) byTxId.set(doc.transaction_id, doc);
+        if (doc.$id) byTxId.set(doc.$id, doc);
+        if (String(doc.status || 'aktif') !== 'deleted') {
+          const sig = ledgerSignature(doc);
+          if (sig && !byExpSig.has(sig)) byExpSig.set(sig, doc);
+        }
+      }
+
       let updatedCount = 0;
       let createdCount = 0;
       let conflictCount = 0;
+      let skippedUnchanged = 0;
 
-      for (const raw of sheetTxs) {
+      await runBatched(sheetTxs, 5, async (raw) => {
         const check = validateTransaction(raw, 'sheets');
-        if (!check.valid) continue;
+        if (!check.valid) return;
         const tx = check.data;
-        const existing = await findTxByTransactionId(endpoint, projectId, apiKey, dbId, tx.transaction_id);
+        let existing = byTxId.get(tx.transaction_id) || null;
+        if (!existing && tx.status !== 'deleted') {
+          const sig = ledgerSignature(tx);
+          if (sig && byExpSig.has(sig)) existing = byExpSig.get(sig);
+        }
+
         if (existing) {
+          // Lewati PATCH bila data sudah identik (menghemat waktu & mencegah timeout)
+          if (isSameTxData(existing, tx)) {
+            skippedUnchanged++;
+            return;
+          }
           const exTs = existing.updated_at || existing.$updatedAt;
           if (!isIncomingNewer(exTs, tx.updated_at)) {
             conflictCount++;
-            continue;
+            return;
           }
           await appwriteReq(endpoint, projectId, apiKey, `/databases/${dbId}/collections/cash_transactions/documents/${existing.$id}`, 'PATCH', {
             data: {
@@ -385,17 +483,23 @@ module.exports = async ({ req, res, log, error }) => {
           });
           updatedCount++;
         } else {
+          if (tx.status === 'deleted') return;
           const safeDocId = /^[a-zA-Z0-9._-]{1,36}$/.test(tx.transaction_id) ? tx.transaction_id : 'unique()';
-          await appwriteReq(endpoint, projectId, apiKey, `/databases/${dbId}/collections/cash_transactions/documents`, 'POST', {
+          const created = await appwriteReq(endpoint, projectId, apiKey, `/databases/${dbId}/collections/cash_transactions/documents`, 'POST', {
             documentId: safeDocId,
             data: { ...tx, source: 'sheets', sync_status: 'synced', created_by: 'google-sheets' },
             permissions: ['read("users")', 'update("label:admin")', 'update("label:pengurus")', 'delete("label:admin")', 'delete("label:pengurus")']
           });
+          if (created.data) {
+            byTxId.set(tx.transaction_id, created.data);
+            const sig = ledgerSignature(tx);
+            if (sig) byExpSig.set(sig, created.data);
+          }
           createdCount++;
         }
-      }
-      await writeActivityLog(endpoint, projectId, apiKey, dbId, callerId, callerProfile.nama_lengkap, 'pull_from_sheets', `Tarik dari Sheets: +${createdCount} baru, ~${updatedCount} update, ${conflictCount} dilewati (Appwrite lebih baru).`);
-      return res.json({ ok: true, action: 'pulled_from_sheets', createdCount, updatedCount, conflictCount }, 200);
+      });
+      await writeActivityLog(endpoint, projectId, apiKey, dbId, callerId, callerProfile.nama_lengkap, 'pull_from_sheets', `Tarik dari Sheets: +${createdCount} baru, ~${updatedCount} update, ${skippedUnchanged} sama, ${conflictCount} dilewati.`);
+      return res.json({ ok: true, action: 'pulled_from_sheets', createdCount, updatedCount, skippedUnchanged, conflictCount }, 200);
     }
 
     return res.json({ ok: false, message: `Aksi "${action}" tidak dikenali.` }, 400);

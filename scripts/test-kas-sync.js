@@ -46,6 +46,7 @@ async function runTests() {
   const logs = [];
   let gasCalls = [];
   let gasFailOnce = false;
+  let mockGasExport = [];
 
   const origFetch = global.fetch;
   global.fetch = async (url, opts = {}) => {
@@ -57,6 +58,9 @@ async function runTests() {
       if (gasFailOnce) {
         gasFailOnce = false;
         return new Response(JSON.stringify({ ok: false, message: 'Temporary 503' }), { status: 503 });
+      }
+      if (body && body.action === 'export_all') {
+        return new Response(JSON.stringify({ ok: true, transactions: mockGasExport }), { status: 200 });
       }
       return new Response(JSON.stringify({ ok: true, action: body.action }), { status: 200 });
     }
@@ -277,6 +281,118 @@ async function runTests() {
     });
     assert.strictEqual(r6b.statusCode, 403);
     console.log('✓ Test 6: Penolakan secret salah (401) & non-bendahara (403) lulus.');
+
+    // 7. Skenario Anti-Duplikat & Hapus 2 Arah Pengeluaran (Web <-> Sheets)
+    dbDocs['trx-web-exp-1'] = {
+      $id: 'trx-web-exp-1',
+      transaction_id: 'trx-web-exp-1',
+      tanggal: '2026-12-05',
+      jenis: 'keluar',
+      kategori: 'ATK & Kelas',
+      nominal: 15000,
+      keterangan: 'Print modul statdas',
+      mahasiswa_nama: '',
+      status: 'aktif',
+      source: 'website',
+      updated_at: '2026-12-05T06:00:00.000Z',
+      sync_status: 'synced'
+    };
+
+    // 7a. Sheets mengirim pengeluaran identik dengan ID berbeda -> harus update dokumen yang ada, BUKAN dobel
+    const r7a = makeRes();
+    await handler({
+      req: {
+        headers: { 'x-sync-secret': 'sync-secret-456' },
+        body: {
+          action: 'upsert_from_sheets',
+          transaction: {
+            transaction_id: 'trx-exp-row-7',
+            tanggal: '2026-12-05',
+            jenis: 'keluar',
+            kategori: 'ATK & Kelas',
+            nominal: 15000,
+            keterangan: 'Print modul statdas',
+            status: 'aktif',
+            updated_at: '2026-12-05T06:05:00.000Z'
+          }
+        }
+      },
+      res: r7a,
+      log: () => {},
+      error: () => {}
+    });
+    assert.strictEqual(r7a.payload.results[0].action, 'updated_in_appwrite');
+    assert.strictEqual(dbDocs['trx-exp-row-7'], undefined); // tidak membuat dokumen dobel!
+
+    // 7b. pull_from_sheets saat pengeluaran dihapus di Sheets (export_all membawa status deleted) -> terhapus di Appwrite
+    mockGasExport = [
+      {
+        transaction_id: 'trx-web-exp-1',
+        tanggal: '2026-12-05',
+        jenis: 'keluar',
+        kategori: 'ATK & Kelas',
+        nominal: 0,
+        keterangan: 'Dihapus dari Sheet1',
+        status: 'deleted',
+        source: 'sheets',
+        updated_at: '2026-12-05T06:10:00.000Z'
+      }
+    ];
+    const r7b = makeRes();
+    await handler({
+      req: {
+        headers: { 'x-appwrite-user-id': 'usr-admin' },
+        body: { action: 'pull_from_sheets' }
+      },
+      res: r7b,
+      log: () => {},
+      error: () => {}
+    });
+    assert.strictEqual(r7b.statusCode, 200);
+    assert.strictEqual(r7b.payload.updatedCount, 1);
+    assert.strictEqual(dbDocs['trx-web-exp-1'].status, 'deleted');
+    console.log('✓ Test 7: Anti-duplikat pengeluaran lintas-ID & hapus 2 arah (pull_from_sheets) lulus.');
+
+    // 8. Pemasukan Non-Iuran (contoh: Konsumsi Rp 1.000) anti-duplikat lintas-ID & sync 2 arah
+    dbDocs['trx-web-inc-1'] = {
+      $id: 'trx-web-inc-1',
+      transaction_id: 'trx-web-inc-1',
+      tanggal: '2026-12-05',
+      jenis: 'masuk',
+      kategori: 'Konsumsi',
+      nominal: 1000,
+      keterangan: 'Sisa dana konsumsi',
+      mahasiswa_nama: '',
+      status: 'aktif',
+      source: 'website',
+      updated_at: '2026-12-05T07:00:00.000Z',
+      sync_status: 'synced'
+    };
+    const r8a = makeRes();
+    await handler({
+      req: {
+        headers: { 'x-sync-secret': 'sync-secret-456' },
+        body: {
+          action: 'upsert_from_sheets',
+          transaction: {
+            transaction_id: 'trx-inc-row-6',
+            tanggal: '2026-12-05',
+            jenis: 'masuk',
+            kategori: 'Pemasukan Lainnya',
+            nominal: 1000,
+            keterangan: 'Sisa dana konsumsi',
+            status: 'aktif',
+            updated_at: '2026-12-05T07:05:00.000Z'
+          }
+        }
+      },
+      res: r8a,
+      log: () => {},
+      error: () => {}
+    });
+    assert.strictEqual(r8a.payload.results[0].action, 'updated_in_appwrite');
+    assert.strictEqual(dbDocs['trx-inc-row-6'], undefined); // tidak membuat duplikat pemasukan non-iuran!
+    console.log('✓ Test 8: Pemasukan non-iuran anti-duplikat lintas-ID & sync 2 arah lulus.');
 
     console.log('\nSEMUA PENGUJIAN UNIT & INTEGRASI MOCK TWO-WAY SYNC LULUS!');
   } finally {

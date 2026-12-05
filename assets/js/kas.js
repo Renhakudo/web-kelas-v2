@@ -239,8 +239,9 @@
             <div class="kas-field">
               <label for="trx-kategori">Kategori</label>
               <select class="kas-select" id="trx-kategori">
-                <option value="Iuran Kas">Iuran Kas</option>
                 <option value="ATK & Kelas">ATK &amp; Kelas</option>
+                <option value="Pemasukan Lainnya">Pemasukan Lainnya</option>
+                <option value="Iuran Kas">Iuran Kas</option>
                 <option value="Fotokopi & Modul">Fotokopi &amp; Modul</option>
                 <option value="Konsumsi">Konsumsi</option>
                 <option value="Sosial & Apresiasi">Sosial &amp; Apresiasi</option>
@@ -268,7 +269,9 @@
               <input class="kas-input" id="trx-ket" type="text" placeholder="contoh: Iuran Kas Sep 2026 / Print kertas" required>
             </div>
           </div>
+          <p class="kas-form-hint">💡 Untuk iuran bulanan mahasiswa, gunakan tab <b>Iuran</b> (+1 / Lunas). Pengeluaran otomatis masuk tabel <b>LAPORAN PENGELUARAN</b> dan pemasukan non-iuran masuk tabel <b>PEMASUKAN LAINNYA</b> di Google Sheets.</p>
           <div class="kas-form-foot">
+            <span class="kas-form-status" id="trx-save-status" aria-live="polite"></span>
             <button type="button" class="kas-btn kas-btn-primary" id="btn-simpan-trx"><span>Simpan Transaksi</span></button>
           </div>
         </div>
@@ -876,12 +879,13 @@
               `databases.${dbId}.collections.${colId}.documents`,
               (response) => {
                 const payload = response && response.payload;
-                // Abaikan patch status internal ('synced' dari website) agar tidak rerender ganda
-                if (payload && payload.source === "website" && payload.sync_status === "synced") return;
+                // Abaikan patch status internal ('synced' dari website untuk data aktif) agar tidak rerender ganda;
+                // namun perubahan status 'deleted' atau dari 'sheets' selalu langsung ditarik ulang.
+                if (payload && payload.source === "website" && payload.sync_status === "synced" && payload.status !== "deleted") return;
                 clearTimeout(rtTimer);
                 rtTimer = setTimeout(() => {
-                  pullLatestFromAppwrite();
-                }, 450);
+                  pullLatestFromAppwrite(false);
+                }, 400);
               }
             );
           } catch (rtErr) {
@@ -919,9 +923,21 @@
           let currentFilter = "semua";
 
           if (btnRefresh && services) {
-            btnRefresh.addEventListener("click", () => {
-              showToast("Memuat data kas terbaru dari Appwrite...");
-              pullLatestFromAppwrite(true);
+            btnRefresh.addEventListener("click", async () => {
+              if (btnRefresh.disabled) return;
+              const lbl = btnRefresh.querySelector("span");
+              const prevText = lbl ? lbl.textContent : "";
+              btnRefresh.disabled = true;
+              btnRefresh.classList.add("is-loading");
+              if (lbl) lbl.textContent = "⏳ Memuat...";
+              try {
+                await pullLatestFromAppwrite(true);
+                showToast("Data kas terbaru berhasil dimuat.");
+              } finally {
+                btnRefresh.disabled = false;
+                btnRefresh.classList.remove("is-loading");
+                if (lbl) lbl.textContent = prevText;
+              }
             });
           }
 
@@ -935,9 +951,8 @@
                 if (pullRes.skipped || pushRes.skipped) {
                   showToast("Appwrite Function kasSyncSheets belum dikonfigurasi.");
                 } else {
-                  window.SDT._kasSynced = false;
+                  await pullLatestFromAppwrite(true);
                   showToast(`Sync selesai (+${pullRes.createdCount || 0} baru, ~${pullRes.updatedCount || 0} ubah dari Sheets).`);
-                  rerender("mutasi");
                 }
               } catch (err) {
                 showToast("Gagal sinkronisasi Sheets: " + err.message);
@@ -979,17 +994,30 @@
           }
 
           if (btnSimpan) {
+            let isSavingTrx = false;
+            const saveStatusEl = body.querySelector("#trx-save-status");
+            const setSavingUi = (loading, text = "Menyimpan & sinkronisasi...") => {
+              isSavingTrx = loading;
+              btnSimpan.disabled = loading;
+              btnSimpan.classList.toggle("is-loading", loading);
+              if (btnBatal) btnBatal.disabled = loading;
+              const sp = btnSimpan.querySelector("span");
+              if (sp) sp.textContent = loading ? "⏳ Menyimpan..." : "Simpan Transaksi";
+              if (saveStatusEl) saveStatusEl.textContent = loading ? text : "";
+            };
+
             btnSimpan.addEventListener("click", async () => {
+              if (isSavingTrx) return;
               const editId = editIdInput ? editIdInput.value.trim() : "";
               const jenis = body.querySelector("#trx-jenis").value;
               const kategori = body.querySelector("#trx-kategori").value;
-              const nominal = Number(body.querySelector("#trx-nominal").value);
+              const nominal = Math.round(Number(body.querySelector("#trx-nominal").value));
               const tanggalVal = body.querySelector("#trx-tanggal").value;
               const mhsNama = (body.querySelector("#trx-mahasiswa")?.value || "").trim();
               const keterangan = (body.querySelector("#trx-ket").value || "").trim();
 
-              if (Number.isNaN(nominal) || nominal <= 0) {
-                alert("Harap masukkan nominal transaksi yang valid.");
+              if (!Number.isFinite(nominal) || nominal <= 0) {
+                alert("Harap masukkan nominal transaksi yang valid (lebih dari 0).");
                 body.querySelector("#trx-nominal").focus();
                 return;
               }
@@ -1000,12 +1028,55 @@
               }
 
               const nowIso = new Date().toISOString();
-              btnSimpan.disabled = true;
+              setSavingUi(true, "Menyimpan ke Appwrite & menyinkronkan ke Sheets...");
 
-              if (editId) {
-                const existingItem = state.transaksi.find((x) => x.id === editId);
-                const txId = (existingItem && existingItem.transaction_id) || editId;
-                const updatedPayload = {
+              try {
+                if (editId) {
+                  const existingItem = state.transaksi.find((x) => x.id === editId);
+                  const txId = (existingItem && existingItem.transaction_id) || editId;
+                  const updatedPayload = {
+                    transaction_id: txId,
+                    tanggal: tanggalVal || new Date().toISOString().slice(0, 10),
+                    jenis,
+                    kategori,
+                    nominal,
+                    keterangan,
+                    mahasiswa_nama: mhsNama,
+                    status: "aktif",
+                    source: "website",
+                    updated_at: nowIso,
+                    sync_status: "pending"
+                  };
+
+                  state.lastSyncError = "";
+                  try {
+                    if (services && services.updateCashTransaction) {
+                      const updated = await services.updateCashTransaction(editId, updatedPayload);
+                      updatedPayload.appwrite_saved = true;
+                      if (updated && updated._legacySchemaFallback) {
+                        state.lastSyncError = "Kolom sync di Appwrite belum diperbarui. Jalankan: node scripts/setup-appwrite.js";
+                      }
+                      services.logActivity("kas", "update_transaction", `${txId}: ${rupiah(nominal)} - ${keterangan}`);
+                      const syncRes = await services.invokeKasSync("push_transaction", { transaction: updatedPayload });
+                      if (syncRes && syncRes.ok) updatedPayload.sync_status = "synced";
+                    }
+                  } catch (err) {
+                    if (updatedPayload.appwrite_saved !== true) updatedPayload.appwrite_saved = false;
+                    updatedPayload.sync_status = "failed";
+                    state.lastSyncError = err.message;
+                    showToast("Gagal sinkronisasi: " + err.message);
+                  }
+
+                  if (existingItem) Object.assign(existingItem, updatedPayload);
+                  saveState(state);
+                  showToast(updatedPayload.appwrite_saved === false ? "Disimpan lokal (gagal simpan ke Appwrite)." : "Transaksi berhasil diperbarui!");
+                  rerender("mutasi");
+                  return;
+                }
+
+                const txId = `trx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+                const newTrx = {
+                  id: txId,
                   transaction_id: txId,
                   tanggal: tanggalVal || new Date().toISOString().slice(0, 10),
                   jenis,
@@ -1016,79 +1087,40 @@
                   status: "aktif",
                   source: "website",
                   updated_at: nowIso,
-                  sync_status: "pending"
+                  sync_status: "pending",
+                  appwrite_saved: true
                 };
 
                 state.lastSyncError = "";
+                let savedToAppwrite = false;
                 try {
-                  if (services && services.updateCashTransaction) {
-                    const updated = await services.updateCashTransaction(editId, updatedPayload);
-                    updatedPayload.appwrite_saved = true;
-                    if (updated && updated._legacySchemaFallback) {
-                      state.lastSyncError = "Kolom sync di Appwrite belum diperbarui. Jalankan: node scripts/setup-appwrite.js";
+                  if (services && services.createCashTransaction) {
+                    const created = await services.createCashTransaction(newTrx);
+                    if (created && created.$id) {
+                      newTrx.id = created.$id;
+                      savedToAppwrite = true;
                     }
-                    services.logActivity("kas", "update_transaction", `${txId}: ${rupiah(nominal)} - ${keterangan}`);
-                    const syncRes = await services.invokeKasSync("push_transaction", { transaction: updatedPayload });
-                    if (syncRes && syncRes.ok) updatedPayload.sync_status = "synced";
+                    if (created && created._legacySchemaFallback) {
+                      state.lastSyncError = "Atribut sync Appwrite belum lengkap. Jalankan: node scripts/setup-appwrite.js";
+                    }
+                    services.logActivity("kas", "create_transaction", `${jenis}: ${rupiah(nominal)} - ${keterangan}`);
+                    const syncRes = await services.invokeKasSync("push_transaction", { transaction: newTrx });
+                    if (syncRes && syncRes.ok) newTrx.sync_status = "synced";
                   }
                 } catch (err) {
-                  if (updatedPayload.appwrite_saved !== true) updatedPayload.appwrite_saved = false;
-                  updatedPayload.sync_status = "failed";
-                  state.lastSyncError = err.message;
-                  showToast("Gagal sinkronisasi: " + err.message);
+                  newTrx.appwrite_saved = savedToAppwrite;
+                  newTrx.sync_status = "failed";
+                  state.lastSyncError = (savedToAppwrite ? "Tersimpan di Appwrite, namun sync ke Sheets gagal: " : "Gagal simpan ke Appwrite: ") + err.message;
+                  showToast(state.lastSyncError);
                 }
 
-                if (existingItem) Object.assign(existingItem, updatedPayload);
+                state.transaksi.unshift(newTrx);
                 saveState(state);
-                showToast(updatedPayload.appwrite_saved === false ? "Disimpan lokal (gagal simpan ke Appwrite)." : "Transaksi berhasil diperbarui!");
+                if (!state.lastSyncError) showToast("Transaksi berhasil dicatat & disinkronkan!");
                 rerender("mutasi");
-                return;
+              } finally {
+                setSavingUi(false);
               }
-
-              const txId = `trx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-              const newTrx = {
-                id: txId,
-                transaction_id: txId,
-                tanggal: tanggalVal || new Date().toISOString().slice(0, 10),
-                jenis,
-                kategori,
-                nominal,
-                keterangan,
-                mahasiswa_nama: mhsNama,
-                status: "aktif",
-                source: "website",
-                updated_at: nowIso,
-                sync_status: "pending",
-                appwrite_saved: true
-              };
-
-              state.lastSyncError = "";
-              let savedToAppwrite = false;
-              try {
-                if (services && services.createCashTransaction) {
-                  const created = await services.createCashTransaction(newTrx);
-                  if (created && created.$id) {
-                    newTrx.id = created.$id;
-                    savedToAppwrite = true;
-                  }
-                  if (created && created._legacySchemaFallback) {
-                    state.lastSyncError = "Atribut sync Appwrite belum lengkap. Jalankan: node scripts/setup-appwrite.js";
-                  }
-                  services.logActivity("kas", "create_transaction", `${jenis}: ${rupiah(nominal)} - ${keterangan}`);
-                  const syncRes = await services.invokeKasSync("push_transaction", { transaction: newTrx });
-                  if (syncRes && syncRes.ok) newTrx.sync_status = "synced";
-                }
-              } catch (err) {
-                newTrx.appwrite_saved = savedToAppwrite;
-                newTrx.sync_status = "failed";
-                state.lastSyncError = (savedToAppwrite ? "Tersimpan di Appwrite, namun sync ke Sheets gagal: " : "Gagal simpan ke Appwrite: ") + err.message;
-                showToast(state.lastSyncError);
-              }
-
-              state.transaksi.unshift(newTrx);
-              saveState(state);
-              if (!state.lastSyncError) showToast("Transaksi berhasil dicatat!");
-              rerender("mutasi");
             });
           }
 
@@ -1142,14 +1174,27 @@
 
             body.querySelectorAll(".kas-btn-del:not(.kas-btn-edit)").forEach((btn) => {
               btn.addEventListener("click", async () => {
+                if (btn.disabled) return;
                 const id = btn.dataset.del;
                 const item = state.transaksi.find((x) => x.id === id);
                 if (!item) return;
                 if (confirm(`Hapus catatan transaksi (soft delete): "${item.keterangan}" (${rupiah(item.nominal)})?`)) {
+                  btn.disabled = true;
+                  btn.classList.add("is-loading");
+                  btn.textContent = "Menghapus...";
                   const nowIso = new Date().toISOString();
                   item.status = "deleted";
                   item.source = "website";
                   item.updated_at = nowIso;
+                  // Bila yang dihapus adalah transaksi iuran mahasiswa, hitung ulang bulan iuran di state lokal
+                  if (item.mahasiswa_nama && (item.kategori === "Iuran Kas" || String(item.transaction_id || "").startsWith("iuran-"))) {
+                    const nomBln = state.nominalBulanan || 15000;
+                    const sisaRp = activeTransaksi(state)
+                      .filter((t) => t.mahasiswa_nama === item.mahasiswa_nama && t.jenis === "masuk" && (t.kategori === "Iuran Kas" || String(t.transaction_id || "").startsWith("iuran-")))
+                      .reduce((acc, t) => acc + Number(t.nominal || 0), 0);
+                    state.iuranMahasiswa[item.mahasiswa_nama] = Math.round(sisaRp / nomBln);
+                  }
+                  let syncDeleteErr = "";
                   try {
                     if (services && services.softDeleteCashTransaction) {
                       await services.softDeleteCashTransaction(id);
@@ -1170,10 +1215,11 @@
                       });
                     }
                   } catch (err) {
+                    syncDeleteErr = err && err.message ? err.message : "Gagal sync hapus ke Sheets";
                     console.warn("Gagal soft-delete di Appwrite/Sheets:", err);
                   }
                   saveState(state);
-                  showToast("Transaksi ditandai terhapus (soft delete).");
+                  showToast(syncDeleteErr ? ("Terhapus di web, namun sync Sheets gagal: " + syncDeleteErr) : "Transaksi dihapus dan disinkronkan ke Sheets.");
                   rerender("mutasi");
                 }
               });
@@ -1334,11 +1380,13 @@
             { periode: "2027-04", label: "Apr 2027" },
             { periode: "2027-05", label: "Mei 2027" }
           ];
+          const busyMhsSet = new Set();
           const pasangMhsControls = () => {
             body.querySelectorAll(".kas-btn-micro").forEach((btn) => {
               btn.addEventListener("click", async () => {
                 const act = btn.dataset.act;
                 const nama = btn.dataset.nama;
+                if (busyMhsSet.has(nama)) return;
                 const target = state.targetBulan || 3;
                 const prevVal = state.iuranMahasiswa[nama] || 0;
                 let val = prevVal;
@@ -1347,65 +1395,15 @@
                 else if (act === "dec") val = Math.max(0, val - 1);
                 else if (act === "lunas") val = target;
 
+                if (val === prevVal) return;
+                busyMhsSet.add(nama);
+
                 state.iuranMahasiswa[nama] = val;
                 saveState(state);
 
                 const nomBln = state.nominalBulanan || 15000;
                 const mhsIdx = mhsList.indexOf(nama);
                 const nrp = mhsIdx >= 0 ? String(3326600001 + mhsIdx) : "";
-
-                if (services && services.upsertCashPayment) {
-                  services.upsertCashPayment(
-                    nama,
-                    "TOTAL",
-                    val * nomBln,
-                    val >= target ? "lunas" : "belum_bayar"
-                  ).catch(() => {});
-                }
-
-                // Sinkronkan perubahan bulan ke cash_transactions (iuran-<nrp>-<periode>) agar checkbox Sheet1 ikut berubah
-                if (nrp && services && services.upsertCashTransaction) {
-                  const nowIso = new Date().toISOString();
-                  const minM = Math.min(prevVal, val);
-                  const maxM = Math.max(prevVal, val);
-                  for (let idx = minM; idx < maxM && idx < MONTH_SERIES.length; idx++) {
-                    const mInfo = MONTH_SERIES[idx];
-                    const txId = `iuran-${nrp}-${mInfo.periode}`;
-                    const isActive = idx < val;
-                    const txPayload = {
-                      id: txId,
-                      transaction_id: txId,
-                      tanggal: `${mInfo.periode}-01`,
-                      jenis: "masuk",
-                      kategori: "Iuran Kas",
-                      nominal: nomBln,
-                      keterangan: `Iuran Kas - ${nama} (${mInfo.label})`,
-                      mahasiswa_nama: nama,
-                      status: isActive ? "aktif" : "deleted",
-                      source: "website",
-                      updated_at: nowIso,
-                      sync_status: "pending"
-                    };
-                    const localIdx = state.transaksi.findIndex((t) => t.transaction_id === txId || t.id === txId);
-                    if (localIdx >= 0) Object.assign(state.transaksi[localIdx], txPayload);
-                    else state.transaksi.unshift(txPayload);
-                    services.upsertCashTransaction(txPayload)
-                      .then(() => services.invokeKasSync && services.invokeKasSync("push_transaction", { transaction: txPayload }))
-                      .then((syncRes) => {
-                        if (syncRes && syncRes.ok) {
-                          txPayload.sync_status = "synced";
-                          txPayload.appwrite_saved = true;
-                          saveState(state);
-                        }
-                      })
-                      .catch((err) => {
-                        txPayload.sync_status = "failed";
-                        saveState(state);
-                        showToast("Iuran tersimpan lokal, namun gagal auto-sync: " + (err && err.message ? err.message : "Cek koneksi/Function"));
-                      });
-                  }
-                  saveState(state);
-                }
 
                 applyIuranFilter();
                 const summaryEl = body.querySelector(".kas-summary");
@@ -1416,6 +1414,71 @@
                 }
                 if (window.KAS && typeof window.KAS._syncHero === "function") {
                   window.KAS._syncHero();
+                }
+
+                showToast(`⏳ Menyinkronkan iuran ${nama.split(" ")[0]}...`);
+                try {
+                  if (services && services.upsertCashPayment) {
+                    services.upsertCashPayment(
+                      nama,
+                      "TOTAL",
+                      val * nomBln,
+                      val >= target ? "lunas" : "belum_bayar"
+                    ).catch(() => {});
+                  }
+
+                  // Sinkronkan perubahan bulan ke cash_transactions (iuran-<nrp>-<periode>) agar checkbox Sheet1 ikut berubah
+                  if (nrp && services && services.upsertCashTransaction) {
+                    const nowIso = new Date().toISOString();
+                    const minM = Math.min(prevVal, val);
+                    const maxM = Math.max(prevVal, val);
+                    const syncJobs = [];
+                    for (let idx = minM; idx < maxM && idx < MONTH_SERIES.length; idx++) {
+                      const mInfo = MONTH_SERIES[idx];
+                      const txId = `iuran-${nrp}-${mInfo.periode}`;
+                      const isActive = idx < val;
+                      const txPayload = {
+                        id: txId,
+                        transaction_id: txId,
+                        tanggal: `${mInfo.periode}-01`,
+                        jenis: "masuk",
+                        kategori: "Iuran Kas",
+                        nominal: nomBln,
+                        keterangan: `Iuran Kas - ${nama} (${mInfo.label})`,
+                        mahasiswa_nama: nama,
+                        status: isActive ? "aktif" : "deleted",
+                        source: "website",
+                        updated_at: nowIso,
+                        sync_status: "pending"
+                      };
+                      const localIdx = state.transaksi.findIndex((t) => t.transaction_id === txId || t.id === txId);
+                      if (localIdx >= 0) Object.assign(state.transaksi[localIdx], txPayload);
+                      else state.transaksi.unshift(txPayload);
+                      syncJobs.push(
+                        services.upsertCashTransaction(txPayload)
+                          .then(() => services.invokeKasSync && services.invokeKasSync("push_transaction", { transaction: txPayload }))
+                          .then((syncRes) => {
+                            if (syncRes && syncRes.ok) {
+                              txPayload.sync_status = "synced";
+                              txPayload.appwrite_saved = true;
+                            }
+                          })
+                          .catch((err) => {
+                            txPayload.sync_status = "failed";
+                            throw err;
+                          })
+                      );
+                    }
+                    saveState(state);
+                    await Promise.all(syncJobs);
+                    saveState(state);
+                    showToast(`✓ Iuran ${nama.split(" ")[0]} (${val} bln) tersinkron ke Sheets!`);
+                  }
+                } catch (err) {
+                  saveState(state);
+                  showToast("Iuran tersimpan lokal, namun gagal auto-sync: " + (err && err.message ? err.message : "Cek koneksi/Function"));
+                } finally {
+                  busyMhsSet.delete(nama);
                 }
               });
             });

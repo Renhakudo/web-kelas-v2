@@ -421,10 +421,44 @@ body.kas-open .kas-shell { display: flex; animation: kasFade .32s var(--ease) bo
   border-color: var(--foam);
 }
 
+.kas-form-hint {
+  margin: 0 0 .85rem;
+  padding: .5rem .7rem;
+  background: rgba(143, 240, 255, .08);
+  border-left: 3px solid var(--aqua);
+  font: 500 .74rem/1.4 var(--sans);
+  color: var(--text-dim);
+}
+
 .kas-form-foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: .5rem;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.kas-form-status {
+  margin-right: auto;
+  font: 600 .74rem/1.3 var(--mono);
+  color: var(--aqua);
+}
+
+.kas-btn:disabled,
+.kas-btn-del:disabled {
+  opacity: .65;
+  cursor: wait;
+  pointer-events: none;
+}
+
+.kas-btn.is-loading,
+.kas-btn-del.is-loading {
+  animation: kasPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes kasPulse {
+  0%, 100% { opacity: .65; }
+  50% { opacity: 1; }
 }
 
 /* Daftar Mutasi Transaksi */
