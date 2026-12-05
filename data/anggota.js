@@ -51,7 +51,8 @@ window.DATA.anggota = {
       "peran": "Ideas & Support",
       "nama": [
         "Davin Zoe Akhmad",
-        "Ryandra Alifah Hafizd"
+        "Ryandra Alifah Hafizd",
+        "Favian Zada Putra"
       ],
       "ket": "Konseptualisasi ide, pengujian fitur, evaluasi kebutuhan kelas, dan dukungan pengembangan."
     }

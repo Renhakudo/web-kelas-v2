@@ -116,30 +116,98 @@
     }
   }
 
-  // Upload foto ke Appwrite Storage
+  // Kompres & perkecil foto profil di sisi klien (maks 400px, WebP/JPEG ~30-60 KB) agar hemat kuota storage & bandwidth
+  function compressAvatar(file, maxDim = 400) {
+    return new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      const cleanup = () => { try { URL.revokeObjectURL(objUrl); } catch {} };
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (!w || !h) { cleanup(); return reject(new Error('Gambar tidak valid atau rusak.')); }
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, w, h);
+          cleanup();
+
+          const finish = (blob, ext, mime) => {
+            if (!blob) return reject(new Error('Gagal memproses kompresi gambar.'));
+            const outFile = new File([blob], `avatar.${ext}`, { type: mime, lastModified: Date.now() });
+            resolve(outFile);
+          };
+
+          canvas.toBlob((webpBlob) => {
+            if (webpBlob && webpBlob.type === 'image/webp') {
+              return finish(webpBlob, 'webp', 'image/webp');
+            }
+            canvas.toBlob((jpgBlob) => finish(jpgBlob, 'jpg', 'image/jpeg'), 'image/jpeg', 0.84);
+          }, 'image/webp', 0.82);
+        } catch (err) {
+          cleanup();
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        cleanup();
+        reject(new Error('Gagal membaca berkas gambar.'));
+      };
+      img.src = objUrl;
+    });
+  }
+
+  // Upload foto ke Appwrite Storage (otomatis resize & kompres di browser sebelum dikirim)
   async function uploadAvatar(file) {
     if (!isConfigured || !appwrite.storage) {
       throw new Error('Penyimpanan Appwrite Storage belum dikonfigurasi.');
     }
-    if (file.size > 2 * 1024 * 1024) {
-      throw new Error('Ukuran foto maksimal 2 MB.');
+    if (!file || typeof file.size !== 'number') {
+      throw new Error('Berkas foto tidak valid.');
     }
-    const ext = file.name.split('.').pop().toLowerCase();
-    if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('Ukuran berkas foto asli maksimal 10 MB.');
+    }
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const mimeOk = !file.type || /^image\/(jpeg|png|webp)$/i.test(file.type);
+    if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext) || !mimeOk) {
       throw new Error('Format foto harus berupa JPG, PNG, atau WebP.');
+    }
+
+    let fileToUpload = file;
+    try {
+      const compressed = await compressAvatar(file, 400);
+      if (compressed && compressed.size > 0 && compressed.size <= file.size) {
+        fileToUpload = compressed;
+      } else if (compressed && compressed.size > 0 && file.size > 2 * 1024 * 1024) {
+        fileToUpload = compressed;
+      }
+    } catch (compErr) {
+      if (file.size > 2 * 1024 * 1024) {
+        throw new Error('Gagal mengompres foto berukuran besar. Pilih foto maksimal 2 MB.');
+      }
+    }
+
+    if (fileToUpload.size > 2 * 1024 * 1024) {
+      throw new Error('Ukuran foto setelah kompresi masih melebihi 2 MB.');
     }
 
     try {
       const fileId = window.Appwrite.ID.unique();
+      // Warisi izin langsung dari bucket sdta_storage (read: any, create/update/delete: users)
+      // agar tidak ditolak Appwrite saat fileSecurity bucket dinonaktifkan.
       const res = await appwrite.storage.createFile(
         bucketId,
         fileId,
-        file,
-        [
-          window.Appwrite.Permission.read(window.Appwrite.Role.any()),
-          window.Appwrite.Permission.write(window.Appwrite.Role.users()),
-          window.Appwrite.Permission.delete(window.Appwrite.Role.users())
-        ]
+        fileToUpload
       );
       return res;
     } catch (err) {
@@ -147,10 +215,24 @@
     }
   }
 
+  // Hapus foto profil lama secara aman (dipanggil hanya setelah profil baru tersimpan)
+  async function deleteAvatar(oldFotoId) {
+    if (!oldFotoId || !isConfigured || !appwrite.storage) return false;
+    try {
+      await appwrite.storage.deleteFile(bucketId, oldFotoId);
+      return true;
+    } catch (err) {
+      console.warn('Lewati hapus foto lama:', err && err.message ? err.message : err);
+      return false;
+    }
+  }
+
   function getAvatarViewUrl(fotoId) {
     if (!fotoId || !isConfigured || !appwrite.storage) return null;
     try {
-      return appwrite.storage.getFileView(bucketId, fotoId).href;
+      const view = appwrite.storage.getFileView(bucketId, fotoId);
+      if (!view) return null;
+      return typeof view === 'string' ? view : (view.href || String(view));
     } catch {
       return null;
     }
@@ -873,6 +955,7 @@
     getProfileByNimOrId,
     updateProfile,
     uploadAvatar,
+    deleteAvatar,
     getAvatarViewUrl,
     adminResetPassword,
     // Reschedule

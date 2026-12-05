@@ -471,7 +471,7 @@ function makePanels(data, now = new Date()) {
 
               <form class="auth-form" id="form-prof-edit">
                 <div class="auth-field">
-                  <label for="ep-avatar">Foto Profil Baru (Maks 2MB, JPG/PNG/WebP)</label>
+                  <label for="ep-avatar">Foto Profil Baru (JPG/PNG/WebP &bull; otomatis dikompres)</label>
                   <input type="file" id="ep-avatar" accept="image/jpeg,image/png,image/webp" class="auth-input" style="padding:.4rem;">
                 </div>
                 <div class="auth-field">
@@ -546,7 +546,8 @@ function makePanels(data, now = new Date()) {
                 saveBtn.querySelector("span").textContent = "Menyimpan…";
 
                 try {
-                  let fotoId = profile.foto_id;
+                  const oldFotoId = profile.foto_id;
+                  let fotoId = oldFotoId;
                   const fileInput = b.querySelector("#ep-avatar");
                   if (fileInput && fileInput.files && fileInput.files[0]) {
                     const uploaded = await services.uploadAvatar(fileInput.files[0]);
@@ -575,6 +576,11 @@ function makePanels(data, now = new Date()) {
                     }
                   } else {
                     await services.updateProfile(profile.$id, updatePayload);
+                  }
+
+                  // Hapus foto lama di Storage hanya setelah dokumen profil baru berhasil tersimpan
+                  if (oldFotoId && fotoId && oldFotoId !== fotoId && services && services.deleteAvatar) {
+                    services.deleteAvatar(oldFotoId).catch(() => {});
                   }
 
                   succEl.textContent = "Profil berhasil disimpan!";
@@ -733,7 +739,7 @@ function makePanels(data, now = new Date()) {
       const devList = pengembang || [
         { peran: "Frontend & Core Feature", nama: ["Mohammad Aditya Arkoun"], ket: "Arsitektur antarmuka, tata letak interaktif, sistem menu, dan fitur inti website." },
         { peran: "Backend & Database", nama: ["Muhammad Hilmi Mu'Afa"], ket: "Struktur data, integrasi database & penyimpanan, serta arsitektur backend." },
-        { peran: "Ideas & Support", nama: ["Davin Zoe Akhmad", "Ryandra Alifah Hafizd"], ket: "Konseptualisasi ide, pengujian fitur, dan dukungan pengembangan." }
+        { peran: "Ideas & Support", nama: ["Davin Zoe Akhmad", "Ryandra Alifah Hafizd", "Favian Zada Putra"], ket: "Konseptualisasi ide, pengujian fitur, dan dukungan pengembangan." }
       ];
       const devCards = devList.map((d, i) => {
         const cls = i === 0 ? "fe" : i === 1 ? "be" : "ideas";
@@ -1249,7 +1255,7 @@ function makePanels(data, now = new Date()) {
       const devList = (data.anggota && data.anggota.data && data.anggota.data.pengembang) || [
         { peran: "Frontend & Core Feature", nama: ["Mohammad Aditya Arkoun"], ket: "Arsitektur antarmuka, tata letak interaktif, sistem navigasi menu, pemutar musik, dan fitur inti website." },
         { peran: "Backend & Database", nama: ["Muhammad Hilmi Mu'Afa"], ket: "Struktur data, integrasi database & penyimpanan, serta arsitektur backend." },
-        { peran: "Ideas & Support", nama: ["Davin Zoe Akhmad", "Ryandra Alifah Hafizd"], ket: "Konseptualisasi ide, pengujian fitur, evaluasi kebutuhan kelas, dan dukungan pengembangan." }
+        { peran: "Ideas & Support", nama: ["Davin Zoe Akhmad", "Ryandra Alifah Hafizd", "Favian Zada Putra"], ket: "Konseptualisasi ide, pengujian fitur, evaluasi kebutuhan kelas, dan dukungan pengembangan." }
       ];
       const cards = devList.map((d, i) => {
         const cls = i === 0 ? "fe" : i === 1 ? "be" : "ideas";
@@ -1445,7 +1451,7 @@ function makePanels(data, now = new Date()) {
 
           <form id="form-edit-profil" class="auth-form" novalidate>
             <div class="auth-field">
-              <label for="prof-avatar">Foto Profil Baru (Maks 2MB, JPG/PNG/WebP)</label>
+              <label for="prof-avatar">Foto Profil Baru (JPG/PNG/WebP &bull; otomatis dikompres)</label>
               <input class="auth-input" id="prof-avatar" type="file" accept="image/jpeg,image/png,image/webp" style="padding:.4rem;">
             </div>
             <div class="auth-field">
@@ -1588,7 +1594,8 @@ function makePanels(data, now = new Date()) {
               btnProf.querySelector("span").textContent = "Menyimpan...";
 
               try {
-                let fotoId = p.foto_id;
+                const oldFotoId = p.foto_id;
+                let fotoId = oldFotoId;
                 const avatarInput = body.querySelector("#prof-avatar");
                 if (avatarInput && avatarInput.files && avatarInput.files[0] && services && services.uploadAvatar) {
                   const uploaded = await services.uploadAvatar(avatarInput.files[0]);
@@ -1597,6 +1604,16 @@ function makePanels(data, now = new Date()) {
                 const payload = { bio, minat, github_url, linkedin_url, instagram_url, website_url };
                 if (fotoId !== undefined) payload.foto_id = fotoId;
                 await auth.updateProfile(payload);
+                // Hapus foto lama di Storage hanya setelah profil baru berhasil tersimpan
+                if (oldFotoId && fotoId && oldFotoId !== fotoId && services && services.deleteAvatar) {
+                  services.deleteAvatar(oldFotoId).catch(() => {});
+                }
+                if (services && services.listProfiles) {
+                  services.listProfiles(true).then((list) => {
+                    window.SDT.services_cache = window.SDT.services_cache || {};
+                    window.SDT.services_cache.profiles = list;
+                  }).catch(() => {});
+                }
                 profSuccess.classList.add("show");
                 btnProf.disabled = false;
                 btnProf.querySelector("span").textContent = "Simpan Perubahan Profil";
